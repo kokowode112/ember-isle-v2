@@ -5321,13 +5321,18 @@ export function createRenderer(canvas) {
     if (bosses.length === 0) return;
     const w = 420;
     const x = (W - w) / 2;
+    // The large-map overlay spans y 130..590: a bar at y 530 sits inside
+    // it and reads as covered. While the map is open the bars move above
+    // it, just under the day panel (bottom ~60): first bar y 100, the
+    // second 56.
+    const baseY = (state.ui && state.ui.largeMap) ? 100 : 530;
     for (let i = 0; i < bosses.length; i += 1) {
       const b = bosses[i];
       // 44 px apart, not 30: a 24 px panel with its 12 px name drawn
       // ending at y - 6 needs a gap of 42+, or the lower bar's name
       // hides behind the upper bar's panel when both bosses are active
       // (night 3+). 38 px still clipped the glyph tops.
-      const y = 530 - i * 44;
+      const y = baseY - i * 44;
       const hp = num(b.w.hp, 0);
       const maxHp = M.max(1, num(b.w.maxHp, 1));
       panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
@@ -5449,7 +5454,7 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 512; // 17 help lines now (build panel + hotbar rework)
+    const h = 512; // 18 help lines now (build panel + hotbar rework + compass)
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
@@ -5467,17 +5472,85 @@ export function createRenderer(canvas) {
       'Farm (build panel) regrows 3 berries / 60s — click a ripe farm to harvest · R-Trap (cap 2, 60 dmg) · Fence (cap 6, wolves keep 120px away)',
       'Fish by day, Ember Eels by night, Golden Koi off the Deep Isle shore — cook them (C) or feed the Ember (Q).',
       'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
+      'The Memory Compass points a gold arrow at the nearest unread stone (then the Warden).',
       'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',
       'M — large map (the world keeps running) · N — mute · H — this help · P / Esc — pause',
       'A Nightwing is only hittable on the ground after its swoop.',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
       'build the signal fire (Tab) and be rescued at dawn.',
     ];
-    for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 24, 15, '#c8d0dc', 'center');
+    for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 23, 15, '#c8d0dc', 'center');
     text('H or any key to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
   /** World-space pointers: tutorial marker, too-far ring, hover highlight. */
+  /** The Memory Compass, worn: a gold arrow at the screen edge points
+   *  at the nearest unread memory stone — once every stone is read, at
+   *  the Hollow Warden. The target is named with its distance in steps
+   *  (50 px a step); when it is already on screen the arrow rides above
+   *  it instead, pulsing. The minimap rings the same targets. */
+  function drawCompassArrow(state) {
+    if (!Array.isArray(state.accessories) || state.accessories.indexOf('compass') < 0) return;
+    let target = null;
+    let name = '';
+    let bestD = Infinity;
+    for (const st of arr(state.stones)) {
+      if (!st || st.read === true) continue;
+      const d = M.hypot(num(st.x, 0) - num(state.player.x, 0), num(st.y, 0) - num(state.player.y, 0));
+      if (d < bestD) { bestD = d; target = st; name = 'Stone'; }
+    }
+    if (!target && state.wardenDefeated !== true) {
+      for (const w of arr(state.wolves)) {
+        if (!w || w.kind !== 'warden') continue;
+        target = w; name = 'Warden';
+        bestD = M.hypot(num(w.x, 0) - num(state.player.x, 0), num(w.y, 0) - num(state.player.y, 0));
+      }
+    }
+    if (!target) return;
+    const s = worldToScreen(num(target.x, 0), num(target.y, 0));
+    const pulse = 1 + M.sin(clock * 4) * 0.15;
+    const label = `${name} · ${Math.max(1, Math.round(bestD / 50))} steps`;
+    ctx.save();
+    if (s.x >= 60 && s.x <= 1220 && s.y >= 60 && s.y <= 660) {
+      // On screen: a pulsing gold diamond above the target.
+      fill('#f2c94c');
+      ctx.beginPath();
+      const dy = -52 + M.sin(clock * 4) * 4;
+      ctx.moveTo(s.x, s.y + dy - 9 * pulse);
+      ctx.lineTo(s.x + 7 * pulse, s.y + dy);
+      ctx.lineTo(s.x, s.y + dy + 9 * pulse);
+      ctx.lineTo(s.x - 7 * pulse, s.y + dy);
+      ctx.closePath();
+      ctx.fill();
+      text(label, s.x, s.y + dy - 16, 12, '#f2c94c', 'center');
+    } else {
+      // Off screen: clamp the arrow to the edge, pointing outward.
+      const dx = s.x - 640;
+      const dy = s.y - 400;
+      const len = M.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const t = M.min((640 - 40) / M.abs(ux || 1e-6), (360 - 40) / M.abs(uy || 1e-6));
+      const ax = 640 + ux * t;
+      const ay = 400 + uy * t;
+      const ang = M.atan2(uy, ux);
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      fill('#f2c94c');
+      ctx.beginPath();
+      ctx.moveTo(16 * pulse, 0);
+      ctx.lineTo(-8, -9);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-8, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.rotate(-ang);
+      ctx.translate(-ax, -ay);
+      text(label, ax, ay + 26, 12, '#f2c94c', 'center');
+    }
+    ctx.restore();
+  }
+
   function drawPointers(state) {
     const player = state.player || EMPTY_OBJ;
     const px = num(player.x, 1200);
@@ -5911,6 +5984,7 @@ export function createRenderer(canvas) {
     }
     drawWorld(state);
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) {
+      drawCompassArrow(state);
       drawPointers(state);
       drawBuildGhost(state);
       drawVitals(state, num(best, 0));

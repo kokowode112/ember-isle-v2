@@ -47,7 +47,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, FISHING, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, FISHING, GATHER, GOALS, ISLAND, KNOCKBACK, LAMP, METERS, MONSTERS, PHASE_DAY_END,
   // (BUILD carries the Batch C caps: rtrapMax, fenceMax, watchtower*, farm*)
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, SPAWN, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
@@ -191,7 +191,7 @@ export function createWorld(seed) {
       night: false,
       nightsSurvived: 0,
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
-      player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
+      player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false, kbVX: 0, kbVY: 0, kbT: 0 },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
       inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0, fish: 0, eel: 0, koi: 0, pearl: 0 },
       tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false, rod: false },
@@ -589,6 +589,23 @@ export function createWorld(seed) {
     if (spendLastStand(true)) return EVENT_HIT;
     state.meters.health = 0;
     return lose(source === 'starved' ? 'starved' : 'slain');
+  }
+
+  /** A heavy hit knocks the keeper back and staggers them: the keeper
+   *  slides away from the blow and no movement key answers while the
+   *  stagger timer runs (step() applies the slide, render.js draws the
+   *  circling stars). The Stoneback Plate is genuinely immune — a heavy
+   *  hit on a plated keeper only ever deals damage. Returns false when
+   *  the plate ate the knockback. */
+  function knockPlayer(fromX, fromY, speed, stagger) {
+    if (state.armour === 'plate') return false;
+    const dx = state.player.x - fromX;
+    const dy = state.player.y - fromY;
+    const d = Math.hypot(dx, dy) || 1;
+    state.player.kbVX = (dx / d) * speed;
+    state.player.kbVY = (dy / d) * speed;
+    state.player.kbT = Math.max(state.player.kbT, stagger);
+    return true;
   }
 
   function killWolf(wolf) {
@@ -1032,11 +1049,13 @@ export function createWorld(seed) {
       if (dp2 < 55 && wolf.biteT <= 0) {
         wolf.biteT = WOLF.biteCooldown;
         wolf.mode = 'wander';
-        // Stoneback Plate: a boar charge only ever deals damage — no
-        // knockback, no stun. (No knockback or stun effect on the keeper
-        // exists today, so the plate's immunity is already the behaviour;
-        // this is the branch a future one would have to respect.)
-        return damagePlayer(B.chargeDamage, 'boar');
+        // A charge that connects knocks the keeper back and staggers
+        // them (knockPlayer). The Stoneback Plate is genuinely immune:
+        // knockPlayer returns false for a plated keeper, and the charge
+        // only ever deals damage.
+        const ev = damagePlayer(B.chargeDamage, 'boar');
+        if (ev !== 0) knockPlayer(wolf.x, wolf.y, KNOCKBACK.boar.speed, KNOCKBACK.boar.stagger);
+        return ev;
       }
       if (wolf.chargeDist > B.chargeMaxDist || dp2 > B.stopRange) wolf.mode = 'wander';
       return 0;
@@ -1575,11 +1594,13 @@ export function createWorld(seed) {
         // forever at point-blank, the range a melee keeper fights at.
         const d = dist(wolf.x, wolf.y, state.player.x, state.player.y);
         if (d <= W.sweepRange) {
-          if (d <= 0.01) return damagePlayer(W.sweepDamage, 'warden');
+          if (d <= 0.01) { const ev0 = damagePlayer(W.sweepDamage, 'warden'); if (ev0 !== 0) knockPlayer(wolf.x, wolf.y, KNOCKBACK.warden.speed, KNOCKBACK.warden.stagger); return ev0; }
           const px = (state.player.x - wolf.x) / d;
           const py = (state.player.y - wolf.y) / d;
           if (px * wolf.sweepDirX + py * wolf.sweepDirY > 0) {
-            return damagePlayer(W.sweepDamage, 'warden');
+            const ev = damagePlayer(W.sweepDamage, 'warden');
+            if (ev !== 0) knockPlayer(wolf.x, wolf.y, KNOCKBACK.warden.speed, KNOCKBACK.warden.stagger);
+            return ev;
           }
         }
       }
@@ -1787,10 +1808,13 @@ export function createWorld(seed) {
     checkTrap(wolf);
     if (!state.wolves.includes(wolf)) return 0; // the trap killed it
 
-    // Only a hunting wolf bites.
+    // Only a hunting wolf bites; the Grey Alpha's bite is a heavy hit —
+    // it knocks the keeper back (a plated keeper stands their ground).
     if (!state.outcome && hunting && dist(wolf.x, wolf.y, state.player.x, state.player.y) < WOLF.biteRange && wolf.biteT <= 0) {
       wolf.biteT = WOLF.biteCooldown;
-      return damagePlayer(biteDamage(wolf), 'wolf');
+      const ev = damagePlayer(biteDamage(wolf), 'wolf');
+      if (ev !== 0 && wolf.kind === 'alpha') knockPlayer(wolf.x, wolf.y, KNOCKBACK.alpha.speed, KNOCKBACK.alpha.stagger);
+      return ev;
     }
     return 0;
   }
@@ -1899,9 +1923,9 @@ export function createWorld(seed) {
     state.talentPoints += 1; // every memory stone pays a talent point
     // Master Keeper (G4): a stone pays an extra talent point (2 per stone).
     if (state.talents.masterkeeper) state.talentPoints += 1;
-    // The Memory Compass, worn, restores +10 sanity extra on a stone read.
-    const stoneSanity = METERS.sanityStone + (hasAccessory('compass') ? COMPASS.stoneSanity : 0);
-    state.meters.sanity = clamp(state.meters.sanity + stoneSanity, 0, METERS.max);
+    // Every stone steadies the keeper a little; the Compass no longer
+    // adds sanity here — its gift is the wayfinding arrow (render.js).
+    state.meters.sanity = clamp(state.meters.sanity + METERS.sanityStone, 0, METERS.max);
     addScore(10, stone.x, stone.y - 40);
     state.stonePanel = { text: stone.text, index: stone.index };
     let events = 0;
@@ -2775,7 +2799,10 @@ export function createWorld(seed) {
       if (state.floaters[i].life <= 0) state.floaters.splice(i, 1);
     }
 
-    const moving = move && (move.x !== 0 || move.y !== 0);
+    // A stagger timer ticks down first: while it runs the keeper is
+    // knocked around and no movement key answers.
+    if (player.kbT > 0) player.kbT = Math.max(0, player.kbT - dt);
+    const moving = !player.kbT && move && (move.x !== 0 || move.y !== 0);
     player.moving = !!moving;
     if (moving) {
       const sprinting = !!move.sprint && state.meters.stamina > 0;
@@ -2793,6 +2820,22 @@ export function createWorld(seed) {
       }
     } else {
       player.sprinting = false;
+    }
+    // Knockback slide: the keeper slides away from the blow, the push
+    // decaying fast, and stops at the island's edge.
+    if (player.kbVX || player.kbVY) {
+      player.x += player.kbVX * dt;
+      player.y += player.kbVY * dt;
+      const decay = Math.max(0, 1 - dt * 5);
+      player.kbVX *= decay;
+      player.kbVY *= decay;
+      if (Math.hypot(player.kbVX, player.kbVY) < 12) { player.kbVX = 0; player.kbVY = 0; }
+      const dCentre = dist(player.x, player.y, ISLAND.centre, ISLAND.centre);
+      if (dCentre > ISLAND.edge) {
+        const scale = ISLAND.edge / dCentre;
+        player.x = ISLAND.centre + (player.x - ISLAND.centre) * scale;
+        player.y = ISLAND.centre + (player.y - ISLAND.centre) * scale;
+      }
     }
 
     // Nodes regrow after 120 s.

@@ -2553,7 +2553,7 @@ test("warden's plate: bench-crafted from a Heart, +25 max HP, hits land 4 lighte
 
 // ---- Batch 5: Memory Compass ----
 
-test('memory compass: appears at the spawn point after all 5 stones are read, seats in an accessory slot, and adds +10 sanity to a stone read', () => {
+test('memory compass: appears at the spawn point after all 5 stones are read, seats in an accessory slot, and no longer adds sanity to a stone read', () => {
   const world = createWorld(227);
   const { state } = world;
   state.nextEventAt = 1e9;
@@ -2578,14 +2578,16 @@ test('memory compass: appears at the spawn point after all 5 stones are read, se
   assert.equal(state.compassSpot.taken, true);
   assert.equal(state.tools.compass, true);
   assert.deepEqual(state.accessories, ['charm', 'compass'], 'the oldest accessory (lamp) is put away');
-  // A fresh stone read with the compass worn restores +10 sanity extra.
+  // A fresh stone read with the compass worn restores only the base
+  // +15 sanity now: the Compass is a wayfinder (the gold arrow in
+  // render.js), not a stat stick.
   const stone = state.stones[0];
   stone.read = false;
   state.meters.sanity = 50;
   state.player.x = stone.x;
   state.player.y = stone.y;
   assert.equal(world.tryInteract().result, 'read');
-  assert.equal(state.meters.sanity, 75, '15 base + 10 from the compass');
+  assert.equal(state.meters.sanity, 65, '15 base only, no compass bonus');
 });
 
 // ---- Batch 5 talents: tier-4 capstones (2 points, 3 in-branch) ----
@@ -3292,4 +3294,47 @@ test('tryBuildAt: places at the chosen spot, refuses a spot out of reach, and bu
   for (let i = 0; i < 3; i += 1) assert.equal(world.tryBuildAt('trap', px + 50 + i * 10, py + 40).result, 'built');
   assert.equal(world.tryBuildAt('trap', px + 90, py + 40).result, 'max-traps');
   assert.equal(world.buildCheck('trap'), 'max-traps');
+});
+
+// ---------------------------------------------------------------- Batch F: knockback
+
+test('knockback: a boar charge that connects shoves the keeper back and staggers them; the Stoneback Plate stands its ground', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  const px = state.player.x;
+  const py = state.player.y;
+  // A boar already mid-charge, 50 px west of the keeper, running east at it.
+  const boar = world.spawnWolf('boar', px - 50, py, { mode: 'charge', wave: true });
+  boar.chargeDirX = 1;
+  boar.chargeDirY = 0;
+  boar.biteT = 0;
+  boar.stunT = 0;
+  stepSeconds(world, 0.5);
+  // The charge connected: the keeper slid east, away from the boar,
+  // and was staggered (kbT > 0) at the moment of the hit.
+  assert.ok(state.player.x > px + 20, `the keeper should be shoved east, x ${px} -> ${state.player.x}`);
+  assert.ok(state.player.kbVX > 0 || state.player.kbT > 0 || state.player.x > px + 40, 'the knockback slide ran');
+  // A staggered keeper does not answer movement keys.
+  const xAfter = state.player.x;
+  world.step(STEP, { x: -1, y: 0, sprint: false }, false);
+  // (The slide may still carry the keeper east even as the key is ignored.)
+  assert.ok(state.player.x >= xAfter - 1, 'while staggered, walking west must not pull the keeper west');
+
+  // The same charge against a plated keeper: damage lands, no shove.
+  const world2 = createWorld(1);
+  const s2 = world2.state;
+  s2.tools.plate = true;
+  s2.armour = 'plate';
+  const px2 = s2.player.x;
+  const py2 = s2.player.y;
+  const boar2 = world2.spawnWolf('boar', px2 - 50, py2, { mode: 'charge', wave: true });
+  boar2.chargeDirX = 1;
+  boar2.chargeDirY = 0;
+  boar2.biteT = 0;
+  boar2.stunT = 0;
+  const hpBefore = s2.meters.health;
+  stepSeconds(world2, 0.5);
+  assert.ok(s2.meters.health < hpBefore, 'the charge still hurts through the plate (minus 2)');
+  assert.equal(Math.round(s2.player.x), Math.round(px2), 'a plated keeper is not shoved');
+  assert.equal(s2.player.kbT, 0, 'a plated keeper is never staggered by a charge');
 });

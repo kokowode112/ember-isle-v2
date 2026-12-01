@@ -425,11 +425,22 @@ export const LAMP = { lightMult: 1.4 };
 export const CHARM = { revealRange: 200, critChance: 0.1, critMult: 2 };
 export const BOOTS = { speed: 25, telegraphBonus: 0.3 };
 
+/** Heavy hits knock the keeper back and stagger them (no input while
+ *  staggered). The Stoneback Plate is immune: a charge only ever deals
+ *  damage to a plated keeper. Speed is the initial slide velocity. */
+export const KNOCKBACK = {
+  boar: { speed: 300, stagger: 0.6 }, // a boar charge that connects
+  warden: { speed: 340, stagger: 0.8 }, // the Warden's sweep
+  alpha: { speed: 180, stagger: 0.35 }, // the Grey Alpha's bite
+};
+
 /** Batch 5 accessory: the Memory Compass appears at the spawn point once
  *  all 5 memory stones are read. Worn, the minimap shows all unread
- *  stones and the boss positions, and reading a stone restores +10 sanity
- *  extra. It seats in an accessory slot like the others (max 2). */
-export const COMPASS = { stoneSanity: 10 };
+ *  stones and the boss positions, and a gold arrow at the screen edge
+ *  points at the nearest unread stone (then at the Warden, once every
+ *  stone is read) — the Compass is a wayfinder, not a stat stick. It
+ *  seats in an accessory slot like the others (max 2). */
+export const COMPASS = {};
 
 /** Talent tree: tier 1 in Batch 2, tier 2 in Batch 3, tier 3 in Batch 4
  *  (each tier-2/3 talent needs its branch's tier-1 first; the 2-point
