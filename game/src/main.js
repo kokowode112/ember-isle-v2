@@ -207,9 +207,11 @@ function runGame() {
     };
   }
 
-  /** Hotbar buttons, same layout as render.js drawHotbar. Row 1 (y 662..708):
-   *  6 x 148px + 8px gaps from x 176. Row 2 (y 566..612): C/Q/F, plus 5/6/7/9/0
-   *  near a bench, 132px + 8px gaps, centred. Index -> key code. */
+  /** Hotbar buttons, same layout as render.js drawHotbar. All rows are
+   *  120px buttons + 8px gaps (Batch H: icon-led, smaller). Row 1
+   *  (y 662..708): 6 buttons from x 260. Row 2 (y 566..612): C/Q/F, plus
+   *  5/6/7/9/0 near a bench, centred. Row 3 (y 514..560): 4 buttons,
+   *  centred. Index -> key code. */
   const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
   const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0'];
   const ROW3_KEYS = ['KeyY', 'BuildFarm', 'BuildRtrap', 'BuildFence']; // Batch C build row
@@ -249,29 +251,29 @@ function runGame() {
     return false;
   }
   function hotbarKey(x, y) {
-    if (y >= 662 && y <= 708 && x >= 176) {
-      const i = Math.floor((x - 176) / 156);
-      if (i >= 0 && i < 6 && x - 176 - i * 156 <= 148) return HOTBAR_KEYS[i];
+    if (y >= 662 && y <= 708 && x >= 260) {
+      const i = Math.floor((x - 260) / 128);
+      if (i >= 0 && i < 6 && x - 260 - i * 128 <= 120) return HOTBAR_KEYS[i];
     }
     if (y >= 566 && y <= 612) {
       if (!row2Visible()) return '';
       const n = nearBench() ? 8 : 3;
-      const total = n * 132 + (n - 1) * 8;
+      const total = n * 120 + (n - 1) * 8;
       const x0 = (FIELD.width - total) / 2;
       if (x >= x0 && x <= x0 + total) {
-        const i = Math.floor((x - x0) / 140);
-        if (i >= 0 && i < n && x - x0 - i * 140 <= 132) return ROW2_KEYS[i];
+        const i = Math.floor((x - x0) / 128);
+        if (i >= 0 && i < n && x - x0 - i * 128 <= 120) return ROW2_KEYS[i];
       }
     }
-    // Row 3 (Batch C): 4 x 148px + 8px gaps at y 514..560, centred —
+    // Row 3 (Batch C): 4 x 120px + 8px gaps at y 514..560, centred —
     // the same availability rule as row 2, mirrored in row3Visible().
     if (y >= 514 && y <= 560) {
       if (!row3Visible()) return '';
-      const total = 4 * 148 + 3 * 8;
+      const total = 4 * 120 + 3 * 8;
       const x0 = (FIELD.width - total) / 2;
       if (x >= x0 && x <= x0 + total) {
-        const i = Math.floor((x - x0) / 156);
-        if (i >= 0 && i < 4 && x - x0 - i * 156 <= 148) return ROW3_KEYS[i];
+        const i = Math.floor((x - x0) / 128);
+        if (i >= 0 && i < 4 && x - x0 - i * 128 <= 120) return ROW3_KEYS[i];
       }
     }
     return '';

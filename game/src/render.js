@@ -4172,6 +4172,191 @@ export function createRenderer(canvas) {
     return '';
   }
 
+  /** One ~22 px pixel icon per hotbar button (Batch H): the icon is the
+   *  button's visual anchor. Item icons reuse drawInvIcon; buildings and
+   *  actions get their own miniatures in the same pixel idiom. `dim`
+   *  greys the icon out on buttons that cannot be used right now. */
+  function drawHotbarIcon(kind, cx, cy, dim) {
+    if (dim) ctx.globalAlpha = 0.45;
+    if (kind === 'hatchet' || kind === 'cloak' || kind === 'torch' || kind === 'berries') {
+      drawInvIcon(kind, cx, cy);
+    } else if (kind === 'campfire' || kind === 'signal') {
+      // Stone ring, crossed logs, flame — the signal burns taller, on gold.
+      if (kind === 'signal') {
+        ctx.strokeStyle = '#f2c94c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy + 5, 10, 0, M.PI * 2);
+        ctx.stroke();
+      }
+      fill('#8b93a3');
+      rect(cx - 8, cy + 5, 3, 3);
+      rect(cx + 5, cy + 5, 3, 3);
+      rect(cx - 2, cy + 7, 4, 2);
+      fill('#7a5230');
+      rect(cx - 7, cy + 3, 14, 3);
+      fill('#5a3a22');
+      rect(cx - 7, cy + 4, 14, 1);
+      const h = kind === 'signal' ? 12 : 9;
+      fill('#e8862e');
+      flameShape(cx, cy + 4, h, 4, M.sin(clock * 8) * 0.5);
+      fill('#f2c94c');
+      flameShape(cx, cy + 4, h - 4, 2, -M.sin(clock * 8) * 0.5);
+    } else if (kind === 'shelter') {
+      // A tiny thatch tent with a dark doorway.
+      fill('#8a6a2a');
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy + 7);
+      ctx.lineTo(cx, cy - 8);
+      ctx.lineTo(cx + 10, cy + 7);
+      ctx.closePath();
+      ctx.fill();
+      fill('#c8a24a');
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 7);
+      ctx.lineTo(cx, cy - 5);
+      ctx.lineTo(cx + 8, cy + 7);
+      ctx.closePath();
+      ctx.fill();
+      fill('#14141e');
+      rect(cx - 3, cy + 1, 6, 6);
+    } else if (kind === 'bench') {
+      // A workbench slab on legs, with a hammer head.
+      fill('#5a3a22');
+      rect(cx - 9, cy + 2, 3, 6);
+      rect(cx + 6, cy + 2, 3, 6);
+      fill('#7a5230');
+      rect(cx - 10, cy - 3, 20, 4);
+      fill('#a8763e');
+      rect(cx - 10, cy - 3, 20, 1);
+      fill('#8b93a3');
+      rect(cx - 6, cy - 7, 5, 3);
+      fill('#c8a24a');
+      rect(cx - 4, cy - 4, 2, 3);
+    } else if (kind === 'trap' || kind === 'rtrap') {
+      // The plain trap's pit, three spikes; the reinforced one is amber
+      // with a gold ring — the same tell as in the world.
+      fill('#14141e');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 10, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      if (kind === 'rtrap') {
+        ctx.strokeStyle = '#f2a541';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 3, 10, 4, 0, 0, M.PI * 2);
+        ctx.stroke();
+      }
+      fill(kind === 'rtrap' ? '#f2a541' : '#d8c58f');
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(cx + i * 6 - 3, cy + 4);
+        ctx.lineTo(cx + i * 6, cy - (kind === 'rtrap' ? 9 : 7));
+        ctx.lineTo(cx + i * 6 + 3, cy + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (kind === 'fence') {
+      // Two pointed posts, two rails — a palisade run in miniature.
+      fill('#5a3a22');
+      for (const dx of [-7, 7]) {
+        rect(cx + dx - 2, cy - 6, 4, 13);
+        ctx.beginPath();
+        ctx.moveTo(cx + dx - 2, cy - 6);
+        ctx.lineTo(cx + dx, cy - 10);
+        ctx.lineTo(cx + dx + 2, cy - 6);
+        ctx.closePath();
+        ctx.fill();
+      }
+      fill('#7a5230');
+      rect(cx - 9, cy - 2, 18, 2);
+      rect(cx - 9, cy + 3, 18, 2);
+    } else if (kind === 'watchtower') {
+      // Legs, platform, railing, thatch roof, gold beacon.
+      fill('#5a3a22');
+      rect(cx - 7, cy - 2, 3, 10);
+      rect(cx + 4, cy - 2, 3, 10);
+      fill('#7a5230');
+      rect(cx - 9, cy - 5, 18, 3);
+      fill('#5a3a22');
+      rect(cx - 8, cy - 9, 2, 4);
+      rect(cx + 6, cy - 9, 2, 4);
+      fill('#c8a24a');
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 8);
+      ctx.lineTo(cx, cy - 13);
+      ctx.lineTo(cx + 10, cy - 8);
+      ctx.closePath();
+      ctx.fill();
+      fill('#f2c94c');
+      rect(cx - 1, cy - 4, 2, 2);
+    } else if (kind === 'farm') {
+      // Tilled soil with three sprouts and two red berries.
+      fill('#3a2412');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 10, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#79d95f');
+      rect(cx - 7, cy - 4, 2, 4);
+      rect(cx - 1, cy - 6, 2, 5);
+      rect(cx + 5, cy - 4, 2, 4);
+      fill('#e5534b');
+      rect(cx - 8, cy - 1, 2, 2);
+      rect(cx + 6, cy - 1, 2, 2);
+    } else if (kind === 'cook') {
+      // A cook-pot over a flame, steam rising.
+      fill('#e8862e');
+      flameShape(cx, cy + 8, 7, 3, M.sin(clock * 8) * 0.5);
+      fill('#2a2f3e');
+      rect(cx - 8, cy - 4, 16, 8);
+      fill('#4a5060');
+      rect(cx - 8, cy - 4, 16, 2);
+      fill('#8b93a3');
+      rect(cx - 10, cy - 5, 3, 2);
+      rect(cx + 7, cy - 5, 3, 2);
+      fill('#c8d0dc');
+      rect(cx - 2, cy - 9, 2, 2);
+      rect(cx + 2, cy - 11, 2, 2);
+    } else if (kind === 'feed') {
+      drawMeterIcon('ember', cx, cy);
+    } else if (kind === 'befriend') {
+      drawMeterIcon('health', cx, cy);
+    } else if (kind === 'bow') {
+      // A curved thorn bow with its string, nocked and ready.
+      ctx.strokeStyle = '#7a5230';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx - 2, cy, 9, -M.PI / 2.4, M.PI / 2.4);
+      ctx.stroke();
+      ctx.strokeStyle = '#eef1f5';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx + 5, cy - 8);
+      ctx.lineTo(cx + 5, cy + 8);
+      ctx.stroke();
+      fill('#3e8948');
+      rect(cx - 6, cy - 1, 12, 2);
+    } else if (kind === 'shiv') {
+      // A spore shiv: pale blade, dark grip, angled for the slot.
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.6);
+      fill('#c8d0dc');
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(-3, 0);
+      ctx.closePath();
+      ctx.fill();
+      fill('#5a3a22');
+      rect(-2, 0, 4, 7);
+      ctx.restore();
+      fill('#8be06e');
+      rect(cx + 4, cy - 6, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawHotbar(state) {
     const inv = invOf(state);
     const stonesRead = num(state.stonesRead, 0);
@@ -4184,6 +4369,10 @@ export function createRenderer(canvas) {
     for (const w of arr(state.wolves)) {
       if (w && !w.tamed && w.kind !== 'alpha' && M.hypot(w.x - num(player.x, 0), w.y - num(player.y, 0)) < 130) { wolfNear = true; break; }
     }
+    // Batch H: icon-led buttons, 120x46 (was 148/132 wide, text-only).
+    // The pixel icon is the visual anchor (left, 22 px); the key hint is
+    // a tiny 8 px label tucked in the top-left corner; name (10 px) and
+    // cost (8 px, wrapped to two lines when it must) stack on the right.
     const button = (x, y, bw, b) => {
       fill('#0c0f18');
       rect(x + 3, y + 3, bw, 46);
@@ -4192,17 +4381,43 @@ export function createRenderer(canvas) {
       ctx.strokeStyle = b.can ? '#c8a24a' : '#3a4560';
       ctx.lineWidth = b.can ? 2 : 1;
       ctx.strokeRect(x + 1, y + 1, bw - 2, 44);
-      text(`${b.key}  ${b.name}`, x + 10, y + 19, 12, b.can ? '#eef1f5' : '#8b93a3', 'left', true);
-      // A long cost (the Watchtower's four resources) shrinks to fit the
-      // button instead of running off its right edge — same trick as the
-      // hint bar, down to 8 px.
-      let cs = 11;
-      ctx.font = font(cs, false);
-      while (cs > 8 && 10 + ctx.measureText(b.cost).width > bw - 10) {
-        cs -= 1;
-        ctx.font = font(cs, false);
+      drawHotbarIcon(b.icon, x + 17, y + 23, b.can !== true);
+      text(b.key, x + 5, y + 11, 8, b.can ? '#f2c94c' : '#6e7686', 'left', true);
+      const tx = x + 32;
+      const maxW = bw - 32 - 6;
+      let ns = 10;
+      ctx.font = font(ns, true);
+      while (ns > 9 && ctx.measureText(b.name).width > maxW) {
+        ns -= 1;
+        ctx.font = font(ns, true);
       }
-      text(b.cost, x + 10, y + 36, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
+      text(b.name, tx, y + 18, ns, b.can ? '#eef1f5' : '#8b93a3', 'left', true);
+      // The cost wraps on ' · ' into at most two tiny lines; the
+      // four-resource costs (Watchtower) drop to 7 px to fit.
+      const wrapCost = (cost, size) => {
+        const parts = String(cost).split(' · ');
+        const lines = [];
+        let cur = '';
+        ctx.font = font(size, false);
+        for (const part of parts) {
+          const trial = cur ? `${cur} · ${part}` : part;
+          if (ctx.measureText(trial).width <= maxW) cur = trial;
+          else {
+            if (cur) lines.push(cur);
+            cur = part;
+          }
+        }
+        if (cur) lines.push(cur);
+        return lines;
+      };
+      let cs = 8;
+      let lines = wrapCost(b.cost, cs);
+      if (lines.length > 2) { cs = 7; lines = wrapCost(b.cost, cs); }
+      if (lines.length === 1) text(lines[0], tx, y + 33, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
+      else {
+        text(lines[0], tx, y + 29, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
+        text(lines[1], tx, y + 39, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
+      }
     };
     const row = (buttons, y, bw) => {
       const total = buttons.length * bw + (buttons.length - 1) * 8;
@@ -4210,32 +4425,32 @@ export function createRenderer(canvas) {
       for (const b of buttons) { button(x, y, bw, b); x += bw + 8; }
     };
     row([
-      { key: '[1]', name: 'Campfire', cost: costStr(COSTS.campfire), can: afford(COSTS.campfire, inv) },
-      { key: '[2]', name: 'Shelter', cost: costStr(COSTS.shelter), can: afford(COSTS.shelter, inv) },
-      { key: '[3]', name: 'Bench', cost: costStr(COSTS.bench), can: afford(COSTS.bench, inv) },
-      { key: '[4]', name: `Signal ◆${stonesRead}/3`, cost: costStr(COSTS.signal), can: afford(COSTS.signal, inv) && stonesRead >= 3 },
-      { key: '[E]', name: 'Eat berry', cost: `${inv.berries} in pack`, can: inv.berries > 0 },
-      { key: '[8]', name: `Spike trap ${traps}/3`, cost: costStr(COSTS.trap), can: afford(COSTS.trap, inv) && traps < 3 },
-    ], H - 58, 148);
+      { key: '1', icon: 'campfire', name: 'Campfire', cost: costStr(COSTS.campfire), can: afford(COSTS.campfire, inv) },
+      { key: '2', icon: 'shelter', name: 'Shelter', cost: costStr(COSTS.shelter), can: afford(COSTS.shelter, inv) },
+      { key: '3', icon: 'bench', name: 'Bench', cost: costStr(COSTS.bench), can: afford(COSTS.bench, inv) },
+      { key: '4', icon: 'signal', name: `Signal ◆${stonesRead}/3`, cost: costStr(COSTS.signal), can: afford(COSTS.signal, inv) && stonesRead >= 3 },
+      { key: 'E', icon: 'berries', name: 'Eat berry', cost: `${inv.berries} in pack`, can: inv.berries > 0 },
+      { key: '8', icon: 'trap', name: `Spike trap ${traps}/3`, cost: costStr(COSTS.trap), can: afford(COSTS.trap, inv) && traps < 3 },
+    ], H - 58, 120);
     const row2 = [
-      { key: '[C]', name: 'Cook', cost: '2 berries · 1 meat', can: fire && (inv.berries >= 2 || inv.meat >= 1) },
-      { key: '[Q]', name: 'Feed', cost: '1 wood · glowdust', can: inv.wood > 0 || inv.glowdust > 0 },
-      { key: '[F]', name: 'Befriend', cost: '2 berries', can: wolfNear && inv.berries >= 2 },
+      { key: 'C', icon: 'cook', name: 'Cook', cost: '2 berries · 1 meat', can: fire && (inv.berries >= 2 || inv.meat >= 1) },
+      { key: 'Q', icon: 'feed', name: 'Feed', cost: '1 wood · glowdust', can: inv.wood > 0 || inv.glowdust > 0 },
+      { key: 'F', icon: 'befriend', name: 'Befriend', cost: '2 berries', can: wolfNear && inv.berries >= 2 },
     ];
     if (bench) {
       row2.push(
-        { key: '[5]', name: 'Hatchet', cost: costStr(COSTS.hatchet), can: afford(COSTS.hatchet, inv) && !tools.hatchet },
-        { key: '[6]', name: 'Cloak', cost: costStr(COSTS.cloak), can: afford(COSTS.cloak, inv) && !tools.cloak },
-        { key: '[7]', name: 'Torch', cost: costStr(COSTS.torch), can: afford(COSTS.torch, inv) && !tools.torch },
-        { key: '[9]', name: 'Thorn Bow', cost: costStr(COSTS.bow), can: afford(COSTS.bow, inv) && !tools.bow },
-        { key: '[0]', name: 'Spore Shiv', cost: costStr(COSTS.shiv), can: afford(COSTS.shiv, inv) && !tools.shiv },
+        { key: '5', icon: 'hatchet', name: 'Hatchet', cost: costStr(COSTS.hatchet), can: afford(COSTS.hatchet, inv) && !tools.hatchet },
+        { key: '6', icon: 'cloak', name: 'Cloak', cost: costStr(COSTS.cloak), can: afford(COSTS.cloak, inv) && !tools.cloak },
+        { key: '7', icon: 'torch', name: 'Torch', cost: costStr(COSTS.torch), can: afford(COSTS.torch, inv) && !tools.torch },
+        { key: '9', icon: 'bow', name: 'Thorn Bow', cost: costStr(COSTS.bow), can: afford(COSTS.bow, inv) && !tools.bow },
+        { key: '0', icon: 'shiv', name: 'Spore Shiv', cost: costStr(COSTS.shiv), can: afford(COSTS.shiv, inv) && !tools.shiv },
       );
     }
     // Row 2 only when an action is actually available (Batch 6): at the
     // start of a run, with an empty pack and no bench nearby, it stays
     // hidden instead of showing three greyed-out buttons. main.js mirrors
     // this rule in hotbarKey, so clicks on the empty row hit the world.
-    if (row2.some((b) => b.can)) row(row2, 566, 132);
+    if (row2.some((b) => b.can)) row(row2, 566, 120);
     // Row 3 (Batch C): the new buildings — Watchtower on Y, the rest on
     // click. Same availability rule as row 2: hidden until one of them
     // can actually be built. It sits at y 514, above row 2: the hint bar
@@ -4244,12 +4459,12 @@ export function createRenderer(canvas) {
     const rtrapN = arr(state.structures).filter((s) => s && s.kind === 'rtrap').length;
     const fenceN = arr(state.structures).filter((s) => s && s.kind === 'fence').length;
     const row3 = [
-      { key: '[Y]', name: 'Watchtower', cost: costStr(COSTS.watchtower), can: afford(COSTS.watchtower, inv) },
-      { key: 'click', name: 'Farm', cost: costStr(COSTS.farm), can: afford(COSTS.farm, inv) },
-      { key: 'click', name: `R-Trap ${rtrapN}/2`, cost: costStr(COSTS.rtrap), can: afford(COSTS.rtrap, inv) && rtrapN < 2 },
-      { key: 'click', name: `Fence ${fenceN}/6`, cost: costStr(COSTS.fence), can: afford(COSTS.fence, inv) && fenceN < 6 },
+      { key: 'Y', icon: 'watchtower', name: 'Watchtower', cost: costStr(COSTS.watchtower), can: afford(COSTS.watchtower, inv) },
+      { key: 'click', icon: 'farm', name: 'Farm', cost: costStr(COSTS.farm), can: afford(COSTS.farm, inv) },
+      { key: 'click', icon: 'rtrap', name: `R-Trap ${rtrapN}/2`, cost: costStr(COSTS.rtrap), can: afford(COSTS.rtrap, inv) && rtrapN < 2 },
+      { key: 'click', icon: 'fence', name: `Fence ${fenceN}/6`, cost: costStr(COSTS.fence), can: afford(COSTS.fence, inv) && fenceN < 6 },
     ];
-    if (row3.some((b) => b.can)) row(row3, 514, 148);
+    if (row3.some((b) => b.can)) row(row3, 514, 120);
   }
 
   /** Shared map painter: a SQUARE, north-up, top-down map (Batch E).
