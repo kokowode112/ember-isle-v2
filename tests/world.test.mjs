@@ -828,6 +828,18 @@ test('the first island event is never hostile', () => {
   }
 });
 
+test('lone-wolf howl toast names both choices: berries (F) or click to strike', () => {
+  // Seed 21 deterministically rolls a howl by its third island event.
+  const world = createWorld(21);
+  const { state } = world;
+  state.nextEventAt = 1;
+  for (let t = 0; t < 400 && state.eventsSeen < 3; t += 0.5) stepSeconds(world, 0.5);
+  assert.equal(state.eventsSeen, 3, 'seed 21 should reach 3 events');
+  const howl = state.toasts.find((t) => t.text.includes('howl'));
+  assert.ok(howl, 'the third event should be a lone-wolf howl');
+  assert.equal(howl.text, 'A lone wolf answers a distant howl… — offer berries (F), or click it to strike.');
+});
+
 test('clicking a distant memory stone is too far; up close it reads', () => {
   const world = createWorld(42);
   const { state } = world;

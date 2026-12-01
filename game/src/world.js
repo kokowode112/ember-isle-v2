@@ -2770,7 +2770,7 @@ export function createWorld(seed) {
     } else if (kind === 'howl') {
       const angle = rng() * Math.PI * 2;
       spawnWolf('wolf', state.player.x + Math.cos(angle) * 500, state.player.y + Math.sin(angle) * 500, { mode: 'wander' });
-      pushToast('A lone wolf answers a distant howl…', 'event');
+      pushToast('A lone wolf answers a distant howl… — offer berries (F), or click it to strike.', 'event');
     } else if (kind === 'emberstorm') {
       state.meters.ember = clamp(state.meters.ember - EVENTS.emberStormEmber, 0, METERS.max);
       pushToast(`An ember storm rattles the lantern! −${EVENTS.emberStormEmber} Ember`, 'warn');
