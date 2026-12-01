@@ -2208,7 +2208,11 @@ test('boarhide boots: bench-crafted, +25 walk speed, boar windup stretches 0.3s'
   world.stageGive({ meat: 2, fibre: 3 });
   assert.equal(world.tryCraft('boots').result, 'crafted');
   assert.deepEqual(state.accessories, ['boots']);
-  // Walk speed: 230 + 25 = 255.
+  // Walk speed: 230 + 25 = 255. Measured on open ground at the island
+  // centre: the bench built ahead of the keeper is solid now, and it
+  // stands on the walk-east path out of the spawn point.
+  state.player.x = C;
+  state.player.y = C;
   const x0 = state.player.x;
   stepSeconds(world, 1, { x: 1, y: 0, sprint: false });
   assert.ok(Math.abs(state.player.x - x0 - 255) < 2, `boots walk speed should be 255/s, moved ${state.player.x - x0}`);
@@ -3450,4 +3454,297 @@ test('shake + flare: Last Stand bursts gold and shakes hard', () => {
   assert.ok(state.meters.health >= 20, `Last Stand leaves the keeper at 20 health (regen may lift it), got ${state.meters.health}`);
   assert.ok(maxShake >= 8, `Last Stand should shake hard, max shake=${maxShake}`);
   assert.ok(maxParticles > 0, 'Last Stand should flare gold particles');
+});
+
+// ---------------------------------------------------------------- Combat correctness (team-combat):
+// movement collision, facing, knockback bounds, build placement,
+// fishing range, and the dormant-Warden wake.
+
+test('collision: walking straight at a tree stops at the trunk, never through it', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const tree = nearestNodeOf(state, 'tree');
+  const dx = tree.x - state.player.x;
+  const dy = tree.y - state.player.y;
+  const d = Math.hypot(dx, dy);
+  let minD = Infinity;
+  let moved = 0;
+  const x0 = state.player.x;
+  const y0 = state.player.y;
+  for (let i = 0; i < 120; i += 1) {
+    world.step(STEP, { x: dx / d, y: dy / d, sprint: false }, false);
+    minD = Math.min(minD, Math.hypot(state.player.x - tree.x, state.player.y - tree.y));
+  }
+  moved = Math.hypot(state.player.x - x0, state.player.y - y0);
+  // Trunk 12 + keeper 16 = 28: the keeper's centre never gets closer.
+  assert.ok(minD >= 27, `the keeper must stop at the trunk, closest was ${minD}`);
+  assert.ok(moved > 300, `the keeper must keep walking around the tree, moved ${moved}`);
+});
+
+test('collision: a dead-centre approach slides around the trunk instead of sticking', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const tree = nearestNodeOf(state, 'tree');
+  // Stand due west of the trunk and walk due east, straight at it.
+  state.player.x = tree.x - 120;
+  state.player.y = tree.y;
+  stepSeconds(world, 3, { x: 1, y: 0, sprint: false });
+  assert.ok(state.player.x > tree.x + 28, `the keeper must slip around the trunk, now x=${state.player.x} vs tree ${tree.x}`);
+  assert.ok(Math.hypot(state.player.x - tree.x, state.player.y - tree.y) >= 27, 'never inside the trunk');
+});
+
+test('collision: a campfire is solid, a chopped stump is not', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const fire = world.stagePlace('campfire', state.player.x + 100, state.player.y);
+  let minD = Infinity;
+  for (let i = 0; i < 120; i += 1) {
+    world.step(STEP, { x: 1, y: 0, sprint: false }, false);
+    minD = Math.min(minD, Math.hypot(state.player.x - fire.x, state.player.y - fire.y));
+  }
+  // Fire ring 16 + keeper 16 = 32.
+  assert.ok(minD >= 31, `the keeper must stop at the fire ring, closest was ${minD}`);
+  // Chop the spawn tree, then walk straight through where it stood.
+  const tree = nearestNodeOf(state, 'tree');
+  state.player.x = tree.x - 150;
+  state.player.y = tree.y;
+  assert.equal(world.tryGatherAt(tree.x, tree.y).result, 'too-far', '150px is out of gather reach');
+  state.player.x = tree.x - 100;
+  assert.equal(world.tryGatherAt(tree.x, tree.y).result, 'gathered');
+  assert.equal(tree.alive, false, 'the tree is a stump now');
+  stepSeconds(world, 1, { x: 1, y: 0, sprint: false });
+  assert.ok(state.player.x > tree.x, `the keeper must walk through the stump spot, now x=${state.player.x} vs tree ${tree.x}`);
+});
+
+test('knockback: an Alpha bite shoves the keeper, never through a trunk', () => {
+  const world = createWorld(11);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const tree = nearestNodeOf(state, 'tree');
+  const p = state.player;
+  p.x = tree.x - 60;
+  p.y = tree.y;
+  p.invulnT = 0;
+  const x0 = p.x;
+  const alpha = world.spawnWolf('alpha', p.x - 40, p.y, { mode: 'chase', wave: true });
+  alpha.biteT = 0;
+  stepSeconds(world, 1.5);
+  assert.ok(p.x > x0, 'the bite must shove the keeper east');
+  assert.ok(Math.hypot(p.x - tree.x, p.y - tree.y) >= 27, `the slide must stop at the trunk, dist ${Math.hypot(p.x - tree.x, p.y - tree.y)}`);
+});
+
+test('facing: an attack, a chop and a stone read all turn the keeper to the target', () => {
+  const world = createWorld(2);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const p = state.player;
+  // A wolf to the west while facing east: the swing turns west.
+  p.facing = 0;
+  const wolf = world.spawnWolf('wolf', p.x - 100, p.y, { mode: 'chase' });
+  assert.equal(world.clickAt(wolf.x, wolf.y).result, 'hit');
+  assert.ok(Math.abs(Math.abs(p.facing) - Math.PI) < 0.1, `facing must turn west for the wolf, got ${p.facing}`);
+  // A chop to the west: the keeper faces the tree.
+  const tree = nearestNodeOf(state, 'tree');
+  p.x = tree.x + 100;
+  p.y = tree.y;
+  p.facing = 0;
+  assert.equal(world.clickAt(tree.x, tree.y).result, 'gathered');
+  assert.ok(Math.abs(Math.abs(p.facing) - Math.PI) < 0.1, `facing must turn west for the chop, got ${p.facing}`);
+  // A stone read to the west: the keeper faces the stone.
+  const stone = state.stones[0];
+  p.x = stone.x + 60;
+  p.y = stone.y;
+  p.facing = 0;
+  assert.equal(world.clickAt(stone.x, stone.y).result, 'read');
+  assert.ok(Math.abs(Math.abs(p.facing) - Math.PI) < 0.1, `facing must turn west for the stone, got ${p.facing}`);
+});
+
+test('movement: an unnormalised diagonal is clamped to walk speed', () => {
+  const world = createWorld(7);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const x0 = state.player.x;
+  const y0 = state.player.y;
+  stepSeconds(world, 1, { x: 1, y: 1, sprint: false });
+  const moved = Math.hypot(state.player.x - x0, state.player.y - y0);
+  assert.ok(Math.abs(moved - 230) < 5, `a |v|=1.41 diagonal must travel at walk speed 230, travelled ${moved}`);
+});
+
+test('collision: a near-perpendicular approach with a negligible sideways drift still slides around', () => {
+  // The win-path bot once starved here: walking due north at a rock
+  // with a 0.01 px westward drift, the axis-separated step "succeeded"
+  // by moving 0.01 px and swallowed the whole step — the keeper crept
+  // at 0.6 px/s instead of sliding around the rock.
+  const world = createWorld(2);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const rock = nearestNodeOf(state, 'rock');
+  state.player.x = rock.x - 4;
+  state.player.y = rock.y + 120;
+  const x0 = state.player.x;
+  const y0 = state.player.y;
+  stepSeconds(world, 3, { x: -0.01, y: -1, sprint: false });
+  const moved = Math.hypot(state.player.x - x0, state.player.y - y0);
+  assert.ok(moved > 400, `the keeper must slide around the rock, moved ${moved}`);
+  assert.ok(state.player.y < rock.y - 28, `the keeper must end up past the rock, y=${state.player.y} vs rock ${rock.y}`);
+});
+
+test('wolves never drift further out to sea than where they started', () => {
+  // A fleeing wolf at the shore: it rides the rim, never the open water.
+  const world = createWorld(8);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const p = state.player;
+  p.x = C + ISLAND.edge - 40;
+  p.y = C;
+  const wolf = world.spawnWolf('wolf', C + ISLAND.edge - 20, C, { mode: 'flee', wave: true });
+  wolf.fleeT = 5;
+  stepSeconds(world, 2);
+  assert.ok(Math.hypot(wolf.x - C, wolf.y - C) <= ISLAND.edge + 1,
+    `a fleeing wolf must stay on the island, now ${Math.hypot(wolf.x - C, wolf.y - C)}`);
+  // A nightwing circling a keeper at the shore stays over the island too.
+  const world2 = createWorld(8);
+  const s2 = world2.state;
+  s2.nextEventAt = 1e9;
+  s2.player.x = C + ISLAND.edge - 40;
+  s2.player.y = C;
+  const bat = world2.spawnWolf('bat', s2.player.x - 100, s2.player.y, { mode: 'circle' });
+  let maxD = 0;
+  for (let i = 0; i < 180; i += 1) {
+    world2.step(STEP, IDLE, false);
+    maxD = Math.max(maxD, Math.hypot(bat.x - C, bat.y - C));
+  }
+  assert.ok(maxD <= ISLAND.edge + 1, `a circling nightwing must stay over the island, max ${maxD}`);
+  // A wave wolf spawned in the shallows still walks in at its old pace —
+  // no teleport to the shore (the night-1 sanity balance depends on it).
+  const world3 = createWorld(8);
+  const s3 = world3.state;
+  s3.nextEventAt = 1e9;
+  const w3 = world3.spawnWolf('wolf', s3.player.x - 600, s3.player.y, { mode: 'chase', wave: true });
+  const d0 = Math.hypot(w3.x - C, w3.y - C);
+  stepSeconds(world3, 3);
+  const d1 = Math.hypot(w3.x - C, w3.y - C);
+  assert.ok(d1 < d0, `a sea-spawned wolf must walk in, ${d0} -> ${d1}`);
+  assert.ok(d1 > ISLAND.edge - 400, `it must walk in, not teleport: ${d1} after 3 s`);
+});
+
+test('a tamed wolf\'s bite wakes the dormant Warden', () => {
+  const world = createWorld(3);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.day = 3;
+  const warden = world.spawnWolf('warden', state.player.x + 200, state.player.y, { mode: 'dormant' });
+  const friend = world.spawnWolf('wolf', warden.x - 30, warden.y, { mode: 'chase' });
+  friend.tamed = true;
+  friend.mode = 'tamed';
+  stepSeconds(world, 3);
+  assert.notEqual(warden.mode, 'dormant', 'a friend\'s bite must wake the Warden');
+  assert.equal(state.wardenActive, true, 'the boss fight must start');
+});
+
+test('fishing: reeling in from across the island is refused, and the bite waits', () => {
+  const world = createWorld(5);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.tools.rod = true;
+  state.player.x = SPAWN.x - 100;
+  state.player.y = SPAWN.y;
+  assert.equal(world.castOrReel().result, 'cast');
+  state.fishing.biteT = 0.01;
+  world.step(STEP, IDLE, false);
+  assert.equal(state.fishing.state, 'bite');
+  // Walk to the island centre, far from the bobber.
+  state.player.x = C;
+  state.player.y = C;
+  assert.equal(world.castOrReel().result, 'too-far');
+  assert.ok(state.fishing, 'the line must stay in the water after a refused reel');
+  // Walk back to the bobber: the bite is still on the hook.
+  state.player.x = SPAWN.x - 100;
+  state.player.y = SPAWN.y;
+  const r = world.castOrReel();
+  assert.equal(r.result, 'caught');
+  assert.equal(state.fishing, null);
+});
+
+test('build placement: no structure inside a live tree, and the one-key build steps out', () => {
+  const world = createWorld(6);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 8, stone: 5 });
+  const tree = nearestNodeOf(state, 'tree');
+  state.player.x = tree.x - 100;
+  state.player.y = tree.y;
+  state.player.facing = 0; // facing the tree, due east
+  assert.equal(world.tryBuildAt('campfire', tree.x, tree.y).result, 'blocked');
+  assert.equal(state.inventory.wood, 8, 'a refused placement spends nothing');
+  assert.equal(state.structures.length, 0, 'nothing goes down inside the tree');
+  // The one-key build steps further out along the facing ray instead.
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  const fire = state.structures.find((s) => s.kind === 'campfire');
+  assert.ok(Math.hypot(fire.x - tree.x, fire.y - tree.y) >= 28,
+    `the stepped-out fire must clear the trunk, dist ${Math.hypot(fire.x - tree.x, fire.y - tree.y)}`);
+  // A build on the keeper's own feet never wedges them: the next step
+  // pushes them clear of the ring. (A fresh world: the tree-adjacent
+  // fire above is too close for a second solid build.)
+  const worldB = createWorld(6);
+  const sB = worldB.state;
+  sB.nextEventAt = 1e9;
+  worldB.stageGive({ wood: 8, stone: 5 });
+  assert.equal(worldB.tryBuildAt('campfire', sB.player.x, sB.player.y).result, 'built');
+  const fireB = sB.structures[sB.structures.length - 1];
+  stepSeconds(worldB, 0.5, { x: 1, y: 0, sprint: false });
+  assert.ok(Math.hypot(sB.player.x - fireB.x, sB.player.y - fireB.y) >= 31,
+    'the keeper must be pushed clear of a fire built under them');
+});
+
+test('knockback: a melee swing and an arrow never push a monster off the island', () => {
+  // Melee shove at the shore.
+  const world = createWorld(12);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  state.player.x = C + ISLAND.edge - 60;
+  state.player.y = C;
+  const wolf = world.spawnWolf('wolf', C + ISLAND.edge - 20, C, { mode: 'chase', wave: true });
+  assert.equal(world.clickAt(wolf.x, wolf.y).result, 'hit');
+  assert.ok(Math.hypot(wolf.x - C, wolf.y - C) <= ISLAND.edge,
+    `melee knockback must keep the wolf on the island, now ${Math.hypot(wolf.x - C, wolf.y - C)}`);
+  // Arrow shove at the shore: the wolf stands just inside the edge,
+  // 200 px out — an arrow, not a swing.
+  const world2 = createWorld(12);
+  const s2 = world2.state;
+  s2.nextEventAt = 1e9;
+  s2.tools.bow = true;
+  s2.weapon = 'bow';
+  s2.player.x = C + ISLAND.edge - 210;
+  s2.player.y = C;
+  const wolf2 = world2.spawnWolf('wolf', C + ISLAND.edge - 10, C, { mode: 'chase', wave: true });
+  assert.equal(world2.clickAt(wolf2.x, wolf2.y).result, 'shot');
+  assert.ok(Math.hypot(wolf2.x - C, wolf2.y - C) <= ISLAND.edge,
+    `arrow knockback must keep the wolf on the island, now ${Math.hypot(wolf2.x - C, wolf2.y - C)}`);
+});
+
+test('Last Stand throws the wolves back but never off the island', () => {
+  const world = createWorld(4);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const p = state.player;
+  p.x = C + ISLAND.edge - 30;
+  p.y = C;
+  p.invulnT = 0;
+  const wolf = world.spawnWolf('wolf', C + ISLAND.edge - 10, C, { mode: 'chase', wave: true });
+  wolf.biteT = 0;
+  state.meters.health = 1;
+  wolf.x = p.x + 10;
+  wolf.y = p.y;
+  stepSeconds(world, 0.2);
+  assert.equal(state.lastStandUses, 1, 'Last Stand must have fired');
+  assert.ok(state.meters.health >= 20 && state.meters.health < 21,
+    `Last Stand leaves the keeper at ~20 HP (regen ticks during the steps), got ${state.meters.health}`);
+  assert.ok(Math.hypot(wolf.x - C, wolf.y - C) <= ISLAND.edge,
+    `the Last Stand shove must keep the wolf on the island, now ${Math.hypot(wolf.x - C, wolf.y - C)}`);
 });
