@@ -8,7 +8,7 @@
 // shots. State contract mirrors world.js (defensive reads); island centre
 // 1700,1700, edge 1630, Meadow < 740, Wildwood < 1350; state.island wins.
 // ---------------------------------------------------------------------------
-import { COSTS } from './config.js';
+import { BUILD, COSTS } from './config.js';
 import { nextUndoneGoal } from './world.js';
 
 export const SCREEN_TITLE = 'title';
@@ -326,20 +326,59 @@ export function createRenderer(canvas) {
   }
 
   /** Chunky dark panel: hard shadow, rivets, thin light border. */
+  /** The one magic frame every panel, slot and button shares: an
+   *  antique dark fill, a 2 px gold rune border, a 1 px violet inner
+   *  line, and gold gem diamonds on the corners (skipped on small
+   *  panels, where they would crowd the edge). Ember-fantasy, pixel
+   *  art, readable at a glance. */
   function panel(x, y, w, h, bg) {
     fill('#0c0f18');
     rect(x + 3, y + 4, w, h);
     fill(bg || 'rgba(22, 27, 42, 0.94)');
     rect(x, y, w, h);
-    fill('#3a4560');
-    rect(x, y, w, 3);
-    fill('#c8a24a');
-    for (let rx = x + 8; rx < x + w - 4; rx += 18) {
-      rect(rx, y + 1, 3, 3);
-    }
-    ctx.strokeStyle = '#57648a';
+    ctx.strokeStyle = '#c8a24a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.strokeStyle = 'rgba(182, 120, 224, 0.55)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.strokeRect(x + 4.5, y + 4.5, w - 9, h - 9);
+    if (w >= 80 && h >= 40) {
+      fill('#f2c94c');
+      for (const [gx, gy] of [[x + 1, y + 1], [x + w - 1, y + 1], [x + 1, y + h - 1], [x + w - 1, y + h - 1]]) {
+        diamondPath(gx, gy, 4, 4);
+        ctx.fill();
+      }
+    }
+  }
+
+  /** A square hotbar slot in the same rune idiom: dark fill, gold
+   *  border when usable, grey when not, and a bright gold glow + gem
+   *  corners when selected (the equipped weapon, or the open build
+   *  panel's hammer). */
+  function runeSlot(x, y, s, mode) {
+    const sel = mode === 'selected';
+    const can = mode === 'can' || sel;
+    if (sel) {
+      fill('rgba(242, 201, 76, 0.22)');
+      rect(x - 3, y - 3, s + 6, s + 6);
+    }
+    fill('#0c0f18');
+    rect(x + 2, y + 3, s, s);
+    fill(can ? 'rgba(38, 46, 66, 0.96)' : 'rgba(22, 27, 42, 0.9)');
+    rect(x, y, s, s);
+    ctx.strokeStyle = sel ? '#f2c94c' : can ? '#c8a24a' : '#3a4560';
+    ctx.lineWidth = sel || can ? 2 : 1;
+    ctx.strokeRect(x + 1, y + 1, s - 2, s - 2);
+    ctx.strokeStyle = can ? 'rgba(182, 120, 224, 0.55)' : 'rgba(87, 100, 138, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 4.5, y + 4.5, s - 9, s - 9);
+    if (sel) {
+      fill('#f2c94c');
+      for (const [gx, gy] of [[x + 1, y + 1], [x + s - 1, y + 1], [x + 1, y + s - 1], [x + s - 1, y + s - 1]]) {
+        diamondPath(gx, gy, 3, 3);
+        ctx.fill();
+      }
+    }
   }
 
   /** Orange-brown starter-quest panel: panel + orange top edge. */
@@ -4477,9 +4516,11 @@ export function createRenderer(canvas) {
     const atBench = nearStructure(state, 'bench', 140);
     if (line) {
       // A fishing line is out (or castable): it owns the hint bar.
+    } else if (state && state.buildMode) {
+      line = 'Placing — click to place it, Esc / Tab to cancel';
     } else if (atBench) {
-      // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
-      // with their costs, so the hint line only adds the letter-key crafts.
+      // The hotbar lists the weapons (1-4), the torch (5), berries (6)
+      // and salve (7), so the hint line only adds the letter-key crafts.
       // Seven entries cannot fit one 1240 px line even at 10 px (measured
       // 1368 px), so the Warden crafts show only once the keeper actually
       // holds a Heart — before that they would only ever say "need heart".
@@ -4533,8 +4574,39 @@ export function createRenderer(canvas) {
    *  greys the icon out on buttons that cannot be used right now. */
   function drawHotbarIcon(kind, cx, cy, dim) {
     if (dim) ctx.globalAlpha = 0.45;
-    if (kind === 'hatchet' || kind === 'cloak' || kind === 'torch' || kind === 'berries') {
+    if (kind === 'hatchet' || kind === 'cloak' || kind === 'torch' || kind === 'berries' || kind === 'salve') {
       drawInvIcon(kind, cx, cy);
+    } else if (kind === 'blade') {
+      // The Warden's Blade: a long pale sword, angled, violet gem.
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.6);
+      fill('#c8d0dc');
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(-3, 0);
+      ctx.closePath();
+      ctx.fill();
+      fill('#eef1f5');
+      rect(-1, -11, 2, 8);
+      fill('#5a3a22');
+      rect(-2, 0, 4, 6);
+      fill('#b678e0');
+      rect(-1, -1, 2, 2);
+      ctx.restore();
+    } else if (kind === 'build') {
+      // A hammer over an anvil: the build button.
+      fill('#8b93a3');
+      rect(cx - 9, cy + 3, 18, 5);
+      fill('#5a606e');
+      rect(cx - 9, cy + 6, 18, 2);
+      fill('#7a5230');
+      rect(cx - 2, cy - 8, 4, 11);
+      fill('#c8d0dc');
+      rect(cx - 7, cy - 11, 14, 4);
+      fill('#f2c94c');
+      rect(cx - 7, cy - 11, 14, 1);
     } else if (kind === 'campfire' || kind === 'signal') {
       // Stone ring, crossed logs, flame — the signal burns taller, on gold.
       if (kind === 'signal') {
@@ -4712,114 +4784,165 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  /** The hotbar, rebuilt: ONE row of 7 small square slots holding only
+   *  weapons / food / items (1-7), plus a hammer button that opens the
+   *  build panel (Tab). No more rows that grow with the pack: the bar
+   *  is 440 px wide whatever the keeper owns. The equipped weapon's
+   *  slot glows gold; unowned slots are dimmed; berries and salve
+   *  show their count. Hover a slot for its name. */
   function drawHotbar(state) {
     const inv = invOf(state);
-    const stonesRead = num(state.stonesRead, 0);
-    const traps = arr(state.structures).filter((s) => s && s.kind === 'trap').length;
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
-    const bench = nearStructure(state, 'bench', 140);
-    const fire = nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170);
+    const weapon = state && typeof state.weapon === 'string' ? state.weapon : 'none';
+    const S = 48;
+    const GAP = 8;
+    const total = 7 * S + 6 * GAP + GAP + S;
+    const x0 = (W - total) / 2;
+    const y = H - S - 10;
+    const slots = [
+      { key: '1', icon: 'hatchet', name: 'Ember Hatchet', owned: tools.hatchet === true, selected: weapon === 'hatchet', count: -1 },
+      { key: '2', icon: 'bow', name: 'Thorn Bow', owned: tools.bow === true, selected: weapon === 'bow', count: -1 },
+      { key: '3', icon: 'shiv', name: 'Spore Shiv', owned: tools.shiv === true, selected: weapon === 'shiv', count: -1 },
+      { key: '4', icon: 'blade', name: "Warden's Blade", owned: tools.blade === true, selected: weapon === 'blade', count: -1 },
+      { key: '5', icon: 'torch', name: 'Ember Torch', owned: tools.torch === true, selected: false, count: -1 },
+      { key: '6', icon: 'berries', name: 'Berries — eat', owned: inv.berries > 0, selected: false, count: inv.berries },
+      { key: '7', icon: 'salve', name: 'Healing Salve — use', owned: inv.salve > 0, selected: false, count: inv.salve },
+    ];
+    for (let i = 0; i < slots.length; i += 1) {
+      const s = slots[i];
+      const x = x0 + i * (S + GAP);
+      runeSlot(x, y, S, s.selected ? 'selected' : s.owned ? 'can' : 'dim');
+      drawHotbarIcon(s.icon, x + S / 2, y + S / 2 + 2, s.owned !== true);
+      text(s.key, x + 5, y + 11, 8, s.owned ? '#f2c94c' : '#6e7686', 'left', true);
+      if (s.count >= 0) text(String(s.count), x + S - 5, y + S - 5, 11, s.owned ? '#eef1f5' : '#6e7686', 'right', true);
+    }
+    // The build button: a hammer, Tab to open the build panel.
+    const bx = x0 + 7 * (S + GAP);
+    runeSlot(bx, y, S, state && state.buildPanel === true ? 'selected' : 'can');
+    drawHotbarIcon('build', bx + S / 2, y + S / 2 + 2, false);
+    text('Tab', bx + 5, y + 11, 8, '#f2c94c', 'left', true);
+    // Hover a slot: its name above the bar.
+    const hover = state && state.ui && typeof state.ui === 'object' ? state.ui.hover : null;
+    if (hover && hover.y >= y && hover.y <= y + S) {
+      let label = '';
+      if (hover.x >= x0 && hover.x < x0 + 7 * (S + GAP) - GAP) {
+        const i = M.floor((hover.x - x0) / (S + GAP));
+        if (i >= 0 && i < 7 && hover.x - x0 - i * (S + GAP) <= S) label = slots[i].name;
+      } else if (hover.x >= bx && hover.x <= bx + S) label = 'Build — campfire, shelter, bench… (Tab)';
+      if (label) {
+        ctx.font = font(12, true);
+        const w = ctx.measureText(label).width + 20;
+        panel((W - w) / 2, y - 30, w, 24);
+        text(label, W / 2, y - 13, 12, '#eef1f5', 'center', true);
+      }
+    }
+  }
+
+  /** The nine buildable structures, in panel order (keys 1-9).
+   *  main.js mirrors this list and the row geometry for clicks. */
+  const BUILD_ROWS = [
+    { kind: 'campfire', name: 'Campfire' },
+    { kind: 'shelter', name: 'Shelter' },
+    { kind: 'bench', name: "Keeper's Bench" },
+    { kind: 'signal', name: 'Signal Fire' },
+    { kind: 'watchtower', name: 'Watchtower' },
+    { kind: 'farm', name: 'Farm' },
+    { kind: 'fence', name: 'Palisade Fence' },
+    { kind: 'trap', name: 'Spike Trap' },
+    { kind: 'rtrap', name: 'Reinforced Trap' },
+  ];
+
+  /** Buildability for one row, mirroring world.buildCheck: can it go
+   *  down, and if not why — the panel greys the row out with the
+   *  reason, and the ghost uses the same answer. */
+  function buildRowState(state, kind) {
+    const inv = invOf(state);
+    const structs = arr(state.structures);
+    const count = (k) => structs.filter((s) => s && s.kind === k).length;
+    if (kind === 'signal' && num(state.stonesRead, 0) < 3) return { can: false, why: 'Read 3 memory stones first ◆' };
+    if (kind === 'signal' && state.alphaDrivenOff !== true) return { can: false, why: 'Drive off the Grey Alpha first' };
+    if (kind === 'trap' && count('trap') >= BUILD.trapMax) return { can: false, why: `Max ${BUILD.trapMax} set` };
+    if (kind === 'rtrap' && count('rtrap') >= BUILD.rtrapMax) return { can: false, why: `Max ${BUILD.rtrapMax} set` };
+    if (kind === 'fence' && count('fence') >= BUILD.fenceMax) return { can: false, why: `Max ${BUILD.fenceMax} set` };
+    const cost = COSTS[kind];
+    if (!cost) return { can: false, why: '' };
+    if (!afford(cost, inv)) {
+      const missing = Object.keys(cost).filter((k) => (inv[k] || 0) < cost[k]).map((k) => `${cost[k] - (inv[k] || 0)} ${k}`).join(', ');
+      return { can: false, why: `Need ${missing}` };
+    }
+    const cap = kind === 'trap' ? ` ${count('trap')}/${BUILD.trapMax}`
+      : kind === 'rtrap' ? ` ${count('rtrap')}/${BUILD.rtrapMax}`
+      : kind === 'fence' ? ` ${count('fence')}/${BUILD.fenceMax}`
+      : kind === 'signal' ? ` ◆${num(state.stonesRead, 0)}/3` : '';
+    return { can: true, why: cap };
+  }
+
+  /** The build panel (Tab / hammer button): a standalone window listing
+   *  every structure with its pixel icon, material cost and cap —
+   *  greyed out with the reason when it cannot be built. Click a row
+   *  (or press 1-9) to enter placement mode: the ghost follows the
+   *  mouse, a click places it, Esc / Tab cancels. Panel 330..950 x
+   *  150..570, rows 228 + 34*i .. 260 + 34*i — main.js hit-tests the
+   *  same rects. */
+  function drawBuildPanel(state) {
+    if (!state || state.buildPanel !== true) return;
+    fill('rgba(8, 10, 20, 0.55)');
+    rect(0, 0, W, H);
+    const w = 620;
+    const h = 420;
+    const x = (W - w) / 2;
+    const y = (H - h) / 2;
+    panel(x, y, w, h, 'rgba(22, 30, 22, 0.97)');
+    text('BUILD', W / 2, y + 40, 24, '#f2c94c', 'center', true);
+    text('Tab / Esc to close · click a row or press 1-9 to place it where you click', W / 2, y + 62, 12, '#c8d0dc', 'center');
+    for (let i = 0; i < BUILD_ROWS.length; i += 1) {
+      const r = BUILD_ROWS[i];
+      const ry = y + 78 + i * 34;
+      const st = buildRowState(state, r.kind);
+      fill(st.can ? 'rgba(38, 46, 66, 0.9)' : 'rgba(22, 27, 42, 0.85)');
+      rect(x + 14, ry, w - 28, 32);
+      ctx.strokeStyle = st.can ? '#c8a24a' : '#3a4560';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 14.5, ry + 0.5, w - 29, 31);
+      text(String(i + 1), x + 26, ry + 21, 11, st.can ? '#f2c94c' : '#6e7686', 'left', true);
+      drawHotbarIcon(r.kind, x + 62, ry + 16, st.can !== true);
+      text(r.name, x + 84, ry + 21, 14, st.can ? '#eef1f5' : '#8b93a3', 'left', true);
+      // Buildable: cost + cap count. Not buildable: the reason alone,
+      // right-aligned — cost and reason side by side collided.
+      if (st.can) {
+        text(costStr(COSTS[r.kind]), x + w - 170, ry + 21, 12, '#c8a24a', 'left');
+        if (st.why) text(st.why, x + w - 16, ry + 21, 12, '#7ee787', 'right');
+      } else if (st.why) {
+        text(st.why, x + w - 16, ry + 21, 12, '#ff8a7a', 'right');
+      }
+    }
+    text('Structures go where you click, within reach of the keeper.', W / 2, y + h - 14, 12, '#8b93a3', 'center');
+  }
+
+  /** Placement ghost: the chosen structure follows the mouse in the
+   *  world, with a green ring when it can go down there and a red one
+   *  when it cannot (too far, or not affordable any more). */
+  function drawBuildGhost(state) {
+    const kind = state && typeof state.buildMode === 'string' ? state.buildMode : '';
+    if (!kind) return;
+    const hover = state && state.ui && typeof state.ui === 'object' ? state.ui.hover : null;
+    if (!hover || hover.x < 0 || hover.y < 0) return;
     const player = state.player || EMPTY_OBJ;
-    let wolfNear = false;
-    for (const w of arr(state.wolves)) {
-      if (w && !w.tamed && w.kind !== 'alpha' && M.hypot(w.x - num(player.x, 0), w.y - num(player.y, 0)) < 130) { wolfNear = true; break; }
-    }
-    // Batch H: icon-led buttons, 120x46 (was 148/132 wide, text-only).
-    // The pixel icon is the visual anchor (left, 22 px); the key hint is
-    // a tiny 8 px label tucked in the top-left corner; name (10 px) and
-    // cost (8 px, wrapped to two lines when it must) stack on the right.
-    const button = (x, y, bw, b) => {
-      fill('#0c0f18');
-      rect(x + 3, y + 3, bw, 46);
-      fill(b.can ? 'rgba(38, 46, 66, 0.96)' : 'rgba(22, 27, 42, 0.9)');
-      rect(x, y, bw, 46);
-      ctx.strokeStyle = b.can ? '#c8a24a' : '#3a4560';
-      ctx.lineWidth = b.can ? 2 : 1;
-      ctx.strokeRect(x + 1, y + 1, bw - 2, 44);
-      drawHotbarIcon(b.icon, x + 17, y + 23, b.can !== true);
-      text(b.key, x + 5, y + 11, 8, b.can ? '#f2c94c' : '#6e7686', 'left', true);
-      const tx = x + 32;
-      const maxW = bw - 32 - 6;
-      let ns = 10;
-      ctx.font = font(ns, true);
-      while (ns > 9 && ctx.measureText(b.name).width > maxW) {
-        ns -= 1;
-        ctx.font = font(ns, true);
-      }
-      text(b.name, tx, y + 18, ns, b.can ? '#eef1f5' : '#8b93a3', 'left', true);
-      // The cost wraps on ' · ' into at most two tiny lines; the
-      // four-resource costs (Watchtower) drop to 7 px to fit.
-      const wrapCost = (cost, size) => {
-        const parts = String(cost).split(' · ');
-        const lines = [];
-        let cur = '';
-        ctx.font = font(size, false);
-        for (const part of parts) {
-          const trial = cur ? `${cur} · ${part}` : part;
-          if (ctx.measureText(trial).width <= maxW) cur = trial;
-          else {
-            if (cur) lines.push(cur);
-            cur = part;
-          }
-        }
-        if (cur) lines.push(cur);
-        return lines;
-      };
-      let cs = 8;
-      let lines = wrapCost(b.cost, cs);
-      if (lines.length > 2) { cs = 7; lines = wrapCost(b.cost, cs); }
-      if (lines.length === 1) text(lines[0], tx, y + 33, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
-      else {
-        text(lines[0], tx, y + 29, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
-        text(lines[1], tx, y + 39, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
-      }
-    };
-    const row = (buttons, y, bw) => {
-      const total = buttons.length * bw + (buttons.length - 1) * 8;
-      let x = (W - total) / 2;
-      for (const b of buttons) { button(x, y, bw, b); x += bw + 8; }
-    };
-    row([
-      { key: '1', icon: 'campfire', name: 'Campfire', cost: costStr(COSTS.campfire), can: afford(COSTS.campfire, inv) },
-      { key: '2', icon: 'shelter', name: 'Shelter', cost: costStr(COSTS.shelter), can: afford(COSTS.shelter, inv) },
-      { key: '3', icon: 'bench', name: 'Bench', cost: costStr(COSTS.bench), can: afford(COSTS.bench, inv) },
-      { key: '4', icon: 'signal', name: `Signal ◆${stonesRead}/3`, cost: costStr(COSTS.signal), can: afford(COSTS.signal, inv) && stonesRead >= 3 },
-      { key: 'E', icon: 'berries', name: 'Eat berry', cost: `${inv.berries} in pack`, can: inv.berries > 0 },
-      { key: '8', icon: 'trap', name: `Spike trap ${traps}/3`, cost: costStr(COSTS.trap), can: afford(COSTS.trap, inv) && traps < 3 },
-    ], H - 58, 120);
-    const row2 = [
-      { key: 'C', icon: 'cook', name: 'Cook', cost: '2 berries · 1 meat', can: fire && (inv.berries >= 2 || inv.meat >= 1) },
-      { key: 'Q', icon: 'feed', name: 'Feed', cost: '1 wood · glowdust', can: inv.wood > 0 || inv.glowdust > 0 },
-      { key: 'F', icon: 'befriend', name: 'Befriend', cost: '2 berries', can: wolfNear && inv.berries >= 2 },
-    ];
-    if (bench) {
-      row2.push(
-        { key: '5', icon: 'hatchet', name: 'Hatchet', cost: costStr(COSTS.hatchet), can: afford(COSTS.hatchet, inv) && !tools.hatchet },
-        { key: '6', icon: 'cloak', name: 'Cloak', cost: costStr(COSTS.cloak), can: afford(COSTS.cloak, inv) && !tools.cloak },
-        { key: '7', icon: 'torch', name: 'Torch', cost: costStr(COSTS.torch), can: afford(COSTS.torch, inv) && !tools.torch },
-        { key: '9', icon: 'bow', name: 'Thorn Bow', cost: costStr(COSTS.bow), can: afford(COSTS.bow, inv) && !tools.bow },
-        { key: '0', icon: 'shiv', name: 'Spore Shiv', cost: costStr(COSTS.shiv), can: afford(COSTS.shiv, inv) && !tools.shiv },
-      );
-    }
-    // Row 2 only when an action is actually available (Batch 6): at the
-    // start of a run, with an empty pack and no bench nearby, it stays
-    // hidden instead of showing three greyed-out buttons. main.js mirrors
-    // this rule in hotbarKey, so clicks on the empty row hit the world.
-    if (row2.some((b) => b.can)) row(row2, 566, 120);
-    // Row 3 (Batch C): the new buildings — Watchtower on Y, the rest on
-    // click. Same availability rule as row 2: hidden until one of them
-    // can actually be built. It sits at y 514, above row 2: the hint bar
-    // owns y 618..650, so the old y 614 overlapped it (and the bench
-    // hint line).
-    const rtrapN = arr(state.structures).filter((s) => s && s.kind === 'rtrap').length;
-    const fenceN = arr(state.structures).filter((s) => s && s.kind === 'fence').length;
-    const row3 = [
-      { key: 'Y', icon: 'watchtower', name: 'Watchtower', cost: costStr(COSTS.watchtower), can: afford(COSTS.watchtower, inv) },
-      { key: 'click', icon: 'farm', name: 'Farm', cost: costStr(COSTS.farm), can: afford(COSTS.farm, inv) },
-      { key: 'click', icon: 'rtrap', name: `R-Trap ${rtrapN}/2`, cost: costStr(COSTS.rtrap), can: afford(COSTS.rtrap, inv) && rtrapN < 2 },
-      { key: 'click', icon: 'fence', name: `Fence ${fenceN}/6`, cost: costStr(COSTS.fence), can: afford(COSTS.fence, inv) && fenceN < 6 },
-    ];
-    if (row3.some((b) => b.can)) row(row3, 514, 120);
+    const wpt = screenToWorld(hover.x, hover.y);
+    const st = buildRowState(state, kind);
+    const d = M.hypot(wpt.x - num(player.x, 0), wpt.y - num(player.y, 0));
+    const ok = st.can && d <= BUILD.placeRange;
+    const s = worldToScreen(wpt.x, wpt.y);
+    ctx.globalAlpha = 0.75;
+    drawHotbarIcon(kind, s.x, s.y - 10, ok !== true);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ok ? '#7ee787' : '#ff8a7a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 30, 0, M.PI * 2);
+    ctx.stroke();
+    const name = (BUILD_ROWS.find((r) => r.kind === kind) || { name: kind }).name;
+    textOutlined(ok ? `Placing ${name} — click to place · Esc to cancel` : d > BUILD.placeRange ? 'Too far — walk closer' : st.why || `Cannot place ${name}`, s.x, s.y - 48, 13, ok ? '#7ee787' : '#ff8a7a', 'center', true);
   }
 
   /** Shared map painter: a SQUARE, north-up, top-down map (Batch E).
@@ -5326,7 +5449,7 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 488; // 16 help lines now (rod + fishing + buildings added)
+    const h = 512; // 17 help lines now (build panel + hotbar rework)
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
@@ -5334,20 +5457,21 @@ export function createRenderer(canvas) {
     const lines = [
       'WASD / arrows — move · Shift — sprint · Click — gather, fight, read stones',
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
-      'F — befriend a nearby wolf (2 berries) · 1-4 — build · 5-7 — craft at the bench · 8 — trap',
-      '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
+      'Tab — build panel: campfire, shelter, bench, signal, watchtower, farm, fence, traps (click to place)',
+      '1-4 — weapons: Hatchet · Bow · Shiv · Blade (craft at the bench first) · 5 — Torch · 6 — eat berry · 7 — salve',
+      'F — befriend a nearby wolf (2 berries) · R — use a Healing Salve · Click a distant foe with the Bow to shoot (320 px)',
       'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
       'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
       'U — Fishing Rod (bench: 4 wood + 3 fibre) · O — cast a line at the shore, reel in on the bite',
-      'Y — Watchtower (12 wood + 4 stone + 2 resin + 1 shard): stand by it to reveal fog and spot wolves within 800px on the map',
-      'Farm (4 wood + 4 fibre + 1 herb, build row) regrows 3 berries / 60s — click a ripe farm to harvest · R-Trap (cap 2, 60 dmg) · Fence (cap 6, wolves keep 120px away)',
+      'Watchtower (build panel): stand by it to reveal fog and spot wolves within 800px on the map',
+      'Farm (build panel) regrows 3 berries / 60s — click a ripe farm to harvest · R-Trap (cap 2, 60 dmg) · Fence (cap 6, wolves keep 120px away)',
       'Fish by day, Ember Eels by night, Golden Koi off the Deep Isle shore — cook them (C) or feed the Ember (Q).',
       'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
       'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',
       'M — large map (the world keeps running) · N — mute · H — this help · P / Esc — pause',
       'A Nightwing is only hittable on the ground after its swoop.',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
-      'build the signal fire (4) and be rescued at dawn.',
+      'build the signal fire (Tab) and be rescued at dawn.',
     ];
     for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 24, 15, '#c8d0dc', 'center');
     text('H or any key to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
@@ -5498,12 +5622,12 @@ export function createRenderer(canvas) {
       'You wake on a wild island with nothing but a lantern — and the lantern is alive.',
       'Feed your Ember wood (Q). By its light, read the five old stones and learn the way home.',
       'Wolves hunt at night — fire keeps them back, or offer it berries (F) and it will fight beside you.',
-      'Read 3 memories, build the signal fire (4), and be rescued at dawn.',
-      'Build a workbench (3) and craft an Ember Hatchet (5) and a Thorn Cloak (6); deeper parts of the isle',
+      'Read 3 memories, build the signal fire (Tab), and be rescued at dawn.',
+      'Build a workbench (Tab) and craft an Ember Hatchet (1) and a Thorn Cloak; deeper parts of the isle',
       'pay more — and the Grey Alpha hunts from the second night.',
       'Press L for the full Goals list — each goal is +10, and the island throws a surprise at you about once a minute.',
-      'WASD move · Shift sprint · Click chop / fight · E eat · C cook by the fire · 1 campfire · 2 shelter · 3 bench',
-      '4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap · Q feed Ember · F befriend wolf · L goals · T talents · I pack · M map · N mute · P pause',
+      'WASD move · Shift sprint · Click chop / fight · E eat · C cook by the fire · Tab build',
+      '1-4 weapons · 5 torch · 6 eat · 7 salve · Q feed Ember · F befriend wolf · L goals · T talents · I pack · M map · N mute · P pause',
     ];
     for (let i = 0; i < story.length; i += 1) {
       ctx.fillText(story[i], W / 2, y + 32 + i * 21);
@@ -5549,8 +5673,8 @@ export function createRenderer(canvas) {
     const controls = [
       'WASD move · Shift sprint · Click gather / fight / read stones',
       'Q feed Ember · C cook by the fire · E eat berries · F befriend a wolf (2 berries)',
-      '1 campfire · 2 shelter · 3 bench · 4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap',
-      '9 Thorn Bow · 0 Spore Shiv · V Mothwing Cloak · B Lure Lamp · click a distant foe with the Bow to shoot',
+      'Tab build panel · 1-4 weapons · 5 torch · 6 eat berry · 7 salve',
+      'V Mothwing Cloak · B Lure Lamp · G Stoneback Plate · J Hunter\'s Charm · K Boarhide Boots · click a distant foe with the Bow to shoot',
       'L goals · I inventory · T talents · M large map · N mute · H help',
     ];
     for (let i = 0; i < controls.length; i += 1) text(controls[i], W / 2, y + 108 + i * 20, 14, '#c8d0dc', 'center');
@@ -5788,6 +5912,7 @@ export function createRenderer(canvas) {
     drawWorld(state);
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) {
       drawPointers(state);
+      drawBuildGhost(state);
       drawVitals(state, num(best, 0));
       drawDayPanel(state);
       drawHintBar(state);
@@ -5801,6 +5926,7 @@ export function createRenderer(canvas) {
       drawDawnSummary(state);
       drawStonePanel(state);
       drawTalentPanel(state);
+      drawBuildPanel(state);
       drawHelp(state);
     }
     if (screen === SCREEN_PAUSED) drawPause(state, num(best, 0));

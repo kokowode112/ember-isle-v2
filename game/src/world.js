@@ -203,6 +203,8 @@ export function createWorld(seed) {
       talentPoints: 0, // +1 per goal, +1 per stone read, +1 per boss kill
       talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false, slayer: false, herbalist: false, secondwind: false, bane: false, masterkeeper: false }, // tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4) + tier-4 capstones (Batch 5)
       talentPanel: null, // open talent panel; the world holds still until dismissed
+      buildPanel: false, // open build panel (Tab); the world holds still until dismissed
+      buildMode: null, // placement mode: the structure kind being placed, or null
       nodes,
       stones,
       structures: [],
@@ -2115,26 +2117,30 @@ export function createWorld(seed) {
     return out;
   }
 
-  function tryBuild(kind) {
+  /** Build gates, checked without spending anything: unknown kind,
+   *  signal locks, per-kind caps, then affordability. 'ok' means it
+   *  can go down; anything else is a tryBuild/tryBuildAt result code. */
+  function buildCheck(kind) {
     const cost = COSTS[kind];
-    if (!cost) return { result: 'unknown', events: 0 };
-    if (kind === 'signal' && !state.signalUnlocked) return { result: 'need-stones', events: 0 };
-    if (kind === 'signal' && !state.alphaDrivenOff) return { result: 'need-alpha', events: 0 };
-    if (kind === 'trap' && state.structures.filter((s) => s.kind === 'trap').length >= BUILD.trapMax) {
-      return { result: 'max-traps', events: 0 };
-    }
-    if (kind === 'rtrap' && state.structures.filter((s) => s.kind === 'rtrap').length >= BUILD.rtrapMax) {
-      return { result: 'max-rtraps', events: 0 };
-    }
-    if (kind === 'fence' && state.structures.filter((s) => s.kind === 'fence').length >= BUILD.fenceMax) {
-      return { result: 'max-fences', events: 0 };
-    }
-    if (!canAfford(cost)) return { result: 'need-resources', events: 0 };
+    if (!cost) return 'unknown';
+    if (kind === 'signal' && !state.signalUnlocked) return 'need-stones';
+    if (kind === 'signal' && !state.alphaDrivenOff) return 'need-alpha';
+    if (kind === 'trap' && state.structures.filter((s) => s.kind === 'trap').length >= BUILD.trapMax) return 'max-traps';
+    if (kind === 'rtrap' && state.structures.filter((s) => s.kind === 'rtrap').length >= BUILD.rtrapMax) return 'max-rtraps';
+    if (kind === 'fence' && state.structures.filter((s) => s.kind === 'fence').length >= BUILD.fenceMax) return 'max-fences';
+    if (!canAfford(cost)) return 'need-resources';
+    return 'ok';
+  }
+
+  /** Pay for a structure and put it down at (x, y): the toasts, goals
+   *  and signal-at-night wave that tryBuild used to own. */
+  function placeBuilt(kind, x, y) {
+    const cost = COSTS[kind];
     pay(cost);
     const structure = {
       kind,
-      x: clamp(state.player.x + Math.cos(state.player.facing) * BUILD.placeOffset, 60, ISLAND.size - 60),
-      y: clamp(state.player.y + Math.sin(state.player.facing) * BUILD.placeOffset, 60, ISLAND.size - 60),
+      x: clamp(x, 60, ISLAND.size - 60),
+      y: clamp(y, 60, ISLAND.size - 60),
       lit: kind === 'campfire' || kind === 'signal',
     };
     // A new farm starts empty and grows its first crop over a minute.
@@ -2147,7 +2153,7 @@ export function createWorld(seed) {
       pushToast('Campfire lit — wolves keep their distance.', 'info');
     } else if (kind === 'bench') {
       events |= completeGoal('bench');
-      pushToast("Keeper's Bench built — craft with 5, 6, 7.", 'info');
+      pushToast("Keeper's Bench built — weapons on the hotbar (1-4), more crafts on V / B / G / J / K.", 'info');
     } else if (kind === 'signal') {
       state.signalBuilt = true;
       events |= completeGoal('signal');
@@ -2168,6 +2174,26 @@ export function createWorld(seed) {
       pushToast('Farm planted — berries regrow every 60 s. Click it to harvest.', 'info');
     }
     return { result: 'built', events };
+  }
+
+  /** Build at a chosen spot (placement mode): the gates, then the
+   *  reach check — a structure only goes down within BUILD.placeRange
+   *  of the keeper. */
+  function tryBuildAt(kind, x, y) {
+    const check = buildCheck(kind);
+    if (check !== 'ok') return { result: check, events: 0 };
+    if (dist(x, y, state.player.x, state.player.y) > BUILD.placeRange) return { result: 'too-far', events: 0 };
+    return placeBuilt(kind, x, y);
+  }
+
+  /** Build at the keeper's feet, ahead of where they face (the old
+   *  one-key builds, now routed through the same checks). */
+  function tryBuild(kind) {
+    return tryBuildAt(
+      kind,
+      state.player.x + Math.cos(state.player.facing) * BUILD.placeOffset,
+      state.player.y + Math.sin(state.player.facing) * BUILD.placeOffset,
+    );
   }
 
   /** Seat an accessory in one of the two slots. Only two fit: seating a
@@ -3055,7 +3081,7 @@ export function createWorld(seed) {
   }
 
   return {
-    state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
+    state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryBuildAt, buildCheck, tryCraft,
     buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, castOrReel, activeWatchtower, toast: pushToast, toggleUi,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,

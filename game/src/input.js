@@ -13,6 +13,7 @@ export const ACTION_CONFIRM = 1; // Space / Enter / menu click
 export const ACTION_PAUSE = 2; // P / Escape
 export const ACTION_MUTE = 4; // N
 export const ACTION_MINIMAP = 8; // M — large-map overlay toggle (Batch 6)
+export const ACTION_BUILD = 16; // Tab — build panel toggle
 
 const MOVE_KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1],
@@ -25,6 +26,7 @@ const CONFIRM_KEYS = new Set(['Space', 'Enter']);
 const PAUSE_KEYS = new Set(['KeyP', 'Escape']);
 const MUTE_KEYS = new Set(['KeyN']);
 const MINIMAP_KEYS = new Set(['KeyM']);
+const BUILD_KEYS = new Set(['Tab']);
 
 /** World ground coords -> logical view coords (1280x720), camera centred on the keeper. */
 export function worldToScreen(wx, wy, player) {
@@ -66,6 +68,9 @@ export function createInput(canvas) {
       if (!event.repeat) actions |= ACTION_MUTE;
     } else if (MINIMAP_KEYS.has(event.code)) {
       if (!event.repeat) actions |= ACTION_MINIMAP;
+    } else if (BUILD_KEYS.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_BUILD;
+      event.preventDefault(); // Tab would move keyboard focus away from the game
     } else if (!event.repeat) {
       // Action keys (E, C, Q, F, digits): queued as codes for main.js.
       pressed.push(event.code);

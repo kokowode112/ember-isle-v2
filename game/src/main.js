@@ -8,7 +8,7 @@
 // &panel=inventory opens that panel, for screenshot verification.
 import { BEST_KEY, COSTS, FIELD, STEP } from './config.js';
 import { createWorld, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
-import { ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
+import { ACTION_BUILD, ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot } from './shots.js';
 import { createAudio } from './audio.js'; // WebAudio synth, no audio files
@@ -34,7 +34,7 @@ const FAIL = {
   'need-resources': '',
   'need-stones': 'Read 3 memory stones first (◆)',
   'need-alpha': 'Drive off the Grey Alpha first',
-  'need-bench': "Build a Keeper's Bench first (3)",
+  'need-bench': "Build a Keeper's Bench first (Tab)",
   'need-berries': 'Need berries — pick a bush',
   'need-fire': 'Need a lit campfire nearby',
   'need-wood': 'Need wood — chop a tree',
@@ -99,6 +99,7 @@ function runShot(name) {
   if (params.get('map') === '1') world.state.ui.largeMap = true;
   if (params.get('panel') === 'goals') world.state.ui.showGoals = true;
   if (params.get('panel') === 'inventory') world.state.ui.showInventory = true;
+  if (params.get('panel') === 'build') world.state.buildPanel = true;
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best);
@@ -164,23 +165,25 @@ function runGame() {
         return '';
       }
       case 'KeyU': return ok(() => world.tryCraft('rod'), 'crafted', 'craft', COSTS.rod);
-      case 'KeyY': return ok(() => world.tryBuild('watchtower'), 'built', 'craft', COSTS.watchtower);
-      case 'BuildFarm': return ok(() => world.tryBuild('farm'), 'built', 'craft', COSTS.farm);
-      case 'BuildRtrap': return ok(() => world.tryBuild('rtrap'), 'built', 'craft', COSTS.rtrap);
-      case 'BuildFence': return ok(() => world.tryBuild('fence'), 'built', 'craft', COSTS.fence);
+      // Hotbar slots 1-7: weapons craft-or-equip at the bench, the torch
+      // crafts the same way, berries eat, salve heals. An unowned slot
+      // toasts what it needs instead of silently doing nothing.
+      case 'Digit1': return ok(() => world.tryCraft('hatchet'), 'crafted', 'craft', COSTS.hatchet);
+      case 'Digit2': return ok(() => world.tryCraft('bow'), 'crafted', 'craft', COSTS.bow);
+      case 'Digit3': return ok(() => world.tryCraft('shiv'), 'crafted', 'craft', COSTS.shiv);
+      case 'Digit4': return ok(() => world.tryCraft('blade'), 'crafted', 'craft', COSTS.blade);
+      case 'Digit5': {
+        if (world.state.tools.torch) {
+          world.toast('Ember Torch — your light in the dark.', 'info');
+          return '';
+        }
+        return ok(() => world.tryCraft('torch'), 'crafted', 'craft', COSTS.torch);
+      }
+      case 'Digit6': return ok(() => world.eatBerry(), 'eaten', 'pickup');
+      case 'Digit7': return ok(() => world.useSalve(), 'used', 'pickup');
       case 'KeyH': case 'Slash':
         world.state.ui.help = !world.state.ui.help;
         return '';
-      case 'Digit1': return ok(() => world.tryBuild('campfire'), 'built', 'craft', COSTS.campfire);
-      case 'Digit2': return ok(() => world.tryBuild('shelter'), 'built', 'craft', COSTS.shelter);
-      case 'Digit3': return ok(() => world.tryBuild('bench'), 'built', 'craft', COSTS.bench);
-      case 'Digit4': return ok(() => world.tryBuild('signal'), 'built', 'craft', COSTS.signal);
-      case 'Digit8': return ok(() => world.tryBuild('trap'), 'built', 'craft', COSTS.trap);
-      case 'Digit5': return ok(() => world.tryCraft('hatchet'), 'crafted', 'craft', COSTS.hatchet);
-      case 'Digit6': return ok(() => world.tryCraft('cloak'), 'crafted', 'craft', COSTS.cloak);
-      case 'Digit7': return ok(() => world.tryCraft('torch'), 'crafted', 'craft', COSTS.torch);
-      case 'Digit9': return ok(() => world.tryCraft('bow'), 'crafted', 'craft', COSTS.bow);
-      case 'Digit0': return ok(() => world.tryCraft('shiv'), 'crafted', 'craft', COSTS.shiv);
       case 'KeyV': return ok(() => world.tryCraft('mothwing'), 'crafted', 'craft', COSTS.mothwing);
       case 'KeyB': return ok(() => world.tryCraft('lamp'), 'crafted', 'craft', COSTS.lamp);
       case 'KeyG': return ok(() => world.tryCraft('plate'), 'crafted', 'craft', COSTS.plate);
@@ -207,88 +210,33 @@ function runGame() {
     };
   }
 
-  /** Hotbar buttons, same layout as render.js drawHotbar. All rows are
-   *  120px buttons + 8px gaps (Batch H: icon-led, smaller). Row 1
-   *  (y 662..708): 6 buttons from x 260. Row 2 (y 566..612): C/Q/F, plus
-   *  5/6/7/9/0 near a bench, centred. Row 3 (y 514..560): 4 buttons,
-   *  centred. Index -> key code. */
-  const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
-  const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0'];
-  const ROW3_KEYS = ['KeyY', 'BuildFarm', 'BuildRtrap', 'BuildFence']; // Batch C build row
-  function nearBench() {
-    const p = world.state.player;
-    for (const s of world.state.structures) {
-      if (s.kind === 'bench' && Math.hypot(s.x - p.x, s.y - p.y) <= 140) return true;
-    }
-    return false;
-  }
-  /** Row 2 of the hotbar shows only when an action is actually available
-   *  (Batch 6) — the same rule render.js draws by, so a click on the empty
-   *  row falls through to the world instead of a hidden button. */
-  function row2Visible() {
-    const inv = world.state.inventory;
-    const p = world.state.player;
-    let fire = false;
-    for (const s of world.state.structures) {
-      if ((s.kind === 'campfire' || s.kind === 'signal') && Math.hypot(s.x - p.x, s.y - p.y) <= 170) { fire = true; break; }
-    }
-    let wolfNear = false;
-    for (const w of world.state.wolves) {
-      if (w && !w.tamed && w.kind !== 'alpha' && Math.hypot(w.x - p.x, w.y - p.y) < 130) { wolfNear = true; break; }
-    }
-    const tools = world.state.tools || {};
-    const afford = (c) => Object.keys(c).every((k) => (inv[k] || 0) >= c[k]);
-    if (fire && ((inv.berries || 0) >= 2 || (inv.meat || 0) >= 1)) return true;
-    if ((inv.wood || 0) > 0 || (inv.glowdust || 0) > 0) return true;
-    if (wolfNear && (inv.berries || 0) >= 2) return true;
-    if (nearBench()) {
-      if (afford(COSTS.hatchet) && !tools.hatchet) return true;
-      if (afford(COSTS.cloak) && !tools.cloak) return true;
-      if (afford(COSTS.torch) && !tools.torch) return true;
-      if (afford(COSTS.bow) && !tools.bow) return true;
-      if (afford(COSTS.shiv) && !tools.shiv) return true;
-    }
-    return false;
-  }
+  /** Hotbar buttons, same layout as render.js drawHotbar: ONE row of 7
+   *  square 48 px slots + the build button. Slots y 662..710, x from
+   *  420: 7 x 48 + 6 x 8 gaps; the build button sits at 812..860.
+   *  Index -> key code; 'BuildPanel' opens the build panel. */
+  const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'];
   function hotbarKey(x, y) {
-    if (y >= 662 && y <= 708 && x >= 260) {
-      const i = Math.floor((x - 260) / 128);
-      if (i >= 0 && i < 6 && x - 260 - i * 128 <= 120) return HOTBAR_KEYS[i];
+    if (y < 662 || y > 710) return '';
+    if (x >= 420 && x < 420 + 7 * 56 - 8) {
+      const i = Math.floor((x - 420) / 56);
+      if (i >= 0 && i < 7 && x - 420 - i * 56 <= 48) return HOTBAR_KEYS[i];
     }
-    if (y >= 566 && y <= 612) {
-      if (!row2Visible()) return '';
-      const n = nearBench() ? 8 : 3;
-      const total = n * 120 + (n - 1) * 8;
-      const x0 = (FIELD.width - total) / 2;
-      if (x >= x0 && x <= x0 + total) {
-        const i = Math.floor((x - x0) / 128);
-        if (i >= 0 && i < n && x - x0 - i * 128 <= 120) return ROW2_KEYS[i];
-      }
-    }
-    // Row 3 (Batch C): 4 x 120px + 8px gaps at y 514..560, centred —
-    // the same availability rule as row 2, mirrored in row3Visible().
-    if (y >= 514 && y <= 560) {
-      if (!row3Visible()) return '';
-      const total = 4 * 120 + 3 * 8;
-      const x0 = (FIELD.width - total) / 2;
-      if (x >= x0 && x <= x0 + total) {
-        const i = Math.floor((x - x0) / 128);
-        if (i >= 0 && i < 4 && x - x0 - i * 128 <= 120) return ROW3_KEYS[i];
-      }
-    }
+    if (x >= 812 && x <= 860) return 'BuildPanel';
     return '';
   }
-  /** Row 3 shows only when one of the new buildings can be built. */
-  function row3Visible() {
-    const inv = world.state.inventory;
-    const structs = world.state.structures;
-    const afford = (c) => Object.keys(c).every((k) => (inv[k] || 0) >= c[k]);
-    const count = (kind) => structs.filter((s) => s.kind === kind).length;
-    if (afford(COSTS.watchtower)) return true;
-    if (afford(COSTS.farm)) return true;
-    if (afford(COSTS.rtrap) && count('rtrap') < 2) return true;
-    if (afford(COSTS.fence) && count('fence') < 6) return true;
-    return false;
+
+  /** Pick a build-panel row: buildable rows enter placement mode
+   *  (panel closes, ghost follows the mouse); the rest toast why. */
+  function pickBuild(kind) {
+    const check = world.buildCheck(kind);
+    if (check !== 'ok') { fail(check, COSTS[kind]); return; }
+    world.state.buildMode = kind;
+    world.state.buildPanel = false;
+    audio.play('uiClick');
+  }
+  function toggleBuildPanel() {
+    world.state.buildPanel = !world.state.buildPanel;
+    if (!world.state.buildPanel) world.state.buildMode = null;
   }
 
   /** A click: a hotbar button, else the world point under the cursor
@@ -376,6 +324,44 @@ function runGame() {
       }
       return;
     }
+    // Tab toggles the build panel (or cancels placement mode) — not
+    // while a stone or talent panel or the help overlay is open.
+    if (actions & ACTION_BUILD) {
+      if (!world.state.stonePanel && !world.state.talentPanel && !world.state.ui.help) {
+        if (world.state.buildPanel) { world.state.buildPanel = false; world.state.buildMode = null; }
+        else if (world.state.buildMode) world.state.buildMode = null;
+        else world.state.buildPanel = true;
+        audio.play('uiClick');
+      }
+    }
+    // Build panel (Tab / hammer): 1-9 pick a structure to place, Tab /
+    // Esc closes; the world holds still while it is open.
+    if (world.state.buildPanel) {
+      const BUILD_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'];
+      const BUILD_KINDS = ['campfire', 'shelter', 'bench', 'signal', 'watchtower', 'farm', 'fence', 'trap', 'rtrap'];
+      for (const code of pressed) {
+        const ki = BUILD_CODES.indexOf(code);
+        if (ki >= 0) pickBuild(BUILD_KINDS[ki]);
+        else world.state.buildPanel = false; // any other key closes
+      }
+      for (const c of clicks) {
+        const p = toLogical(c);
+        // Same rects as render.js drawBuildPanel: panel 330..950 x
+        // 150..570, rows 228 + 34*i .. 260 + 34*i.
+        if (p.x >= 344 && p.x <= 936) {
+          let hit = false;
+          for (let i = 0; i < BUILD_KINDS.length; i += 1) {
+            if (p.y >= 228 + 34 * i && p.y <= 260 + 34 * i) { pickBuild(BUILD_KINDS[i]); hit = true; break; }
+          }
+          if (!hit) world.state.buildPanel = false;
+        } else {
+          world.state.buildPanel = false;
+        }
+        audio.play('uiClick');
+      }
+      if (actions & ACTION_PAUSE) world.state.buildPanel = false;
+      return;
+    }
     // M toggles the large-map overlay (Batch 6) — the small circular
     // minimap stays always-on; M no longer hides it.
     if (actions & ACTION_MINIMAP) {
@@ -385,6 +371,11 @@ function runGame() {
     // keeps running underneath, so this returns before the pause toggle.
     if (world.state.ui.largeMap && (actions & ACTION_PAUSE)) {
       world.toggleUi('largeMap');
+      return;
+    }
+    // Placement mode: Esc (or P) cancels placing instead of pausing.
+    if (world.state.buildMode && (actions & ACTION_PAUSE)) {
+      world.state.buildMode = null;
       return;
     }
     // Menu screens: Space/Enter starts; on end screens only the Play again
@@ -458,6 +449,30 @@ function runGame() {
           // A click outside the big map still plays through to the world;
           // the map stays open and the world keeps running.
         }
+        // Hotbar first (slots + build button), then placement mode,
+        // then the world itself.
+        const p = toLogical(click);
+        const key = hotbarKey(p.x, p.y);
+        if (key === 'BuildPanel') {
+          toggleBuildPanel();
+          audio.play('uiClick');
+          continue;
+        }
+        if (key) {
+          const sound = doKey(key);
+          audio.play('uiClick');
+          if (sound) audio.play(sound);
+          continue;
+        }
+        if (world.state.buildMode) {
+          const wpt = renderer.screenToWorld(p.x, p.y);
+          const r = world.tryBuildAt(world.state.buildMode, wpt.x, wpt.y);
+          if (r.result === 'built') {
+            audio.play('craft');
+            handleEvents(r.events);
+          } else fail(r.result, COSTS[world.state.buildMode]);
+          continue;
+        }
         doClick(click);
       }
     }
@@ -505,8 +520,8 @@ function runGame() {
     }
     // Hover position for the renderer's node highlight.
     world.state.ui.hover = toLogical(input.mouse());
-    // A stone panel, the talent panel or the help overlay holds the world still.
-    const held = world.state.stonePanel || world.state.talentPanel || world.state.ui.help;
+    // A stone panel, the talent panel, the build panel or the help overlay holds the world still.
+    const held = world.state.stonePanel || world.state.talentPanel || world.state.buildPanel || world.state.ui.help;
     if ((screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
       while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
         step();

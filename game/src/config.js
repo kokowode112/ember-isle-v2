@@ -200,6 +200,7 @@ export const BUILD = {
   stonesToUnlockSignal: 3, // stones to unlock the signal
   emberToReadStone: 50, // read at Ember >= 50
   placeOffset: 48, // ahead of the keeper
+  placeRange: 280, // placement mode: a structure only goes down this close to the keeper
 };
 
 /** Batch 1 monsters: Thornback Boar + Cinder Moth swarm. */

@@ -3259,3 +3259,37 @@ test('tight fog: standing still for 10s explores exactly one cell', () => {
   stepSeconds(world, 10);
   assert.equal(state.explored.size, 1, 'an idle keeper only ever learns their own cell');
 });
+
+// ---------------------------------------------------------------- Batch F: build panel placement
+
+test('tryBuildAt: places at the chosen spot, refuses a spot out of reach, and buildCheck gates the signal', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  const px = state.player.x;
+  const py = state.player.y;
+  world.stageGive({ wood: 50, stone: 50, fibre: 50, herb: 5, resin: 5, shard: 5 });
+  // In reach (100 px ahead): built, at the spot asked for.
+  const r = world.tryBuildAt('campfire', px + 100, py);
+  assert.equal(r.result, 'built');
+  const fire = state.structures.find((s) => s.kind === 'campfire');
+  assert.ok(fire && Math.abs(fire.x - (px + 100)) < 1 && Math.abs(fire.y - py) < 1, 'the fire goes where it was placed');
+  // Out of reach (900 px away): refused, nothing spent.
+  const woodBefore = state.inventory.wood;
+  assert.equal(world.tryBuildAt('shelter', px + 900, py).result, 'too-far');
+  assert.equal(state.inventory.wood, woodBefore, 'a refused placement spends nothing');
+  assert.equal(state.structures.filter((s) => s.kind === 'shelter').length, 0);
+  // The old one-key build still lands ahead of the keeper.
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.ok(state.structures.some((s) => s.kind === 'bench'));
+  // Gates: the signal needs stones + the Alpha driven off, before money.
+  assert.equal(world.buildCheck('signal'), 'need-stones');
+  state.stonesRead = 3;
+  state.signalUnlocked = true; // reading the 3rd stone unlocks it (readStone)
+  assert.equal(world.buildCheck('signal'), 'need-alpha');
+  state.alphaDrivenOff = true;
+  assert.equal(world.buildCheck('signal'), 'ok');
+  // Caps still apply through the new path.
+  for (let i = 0; i < 3; i += 1) assert.equal(world.tryBuildAt('trap', px + 50 + i * 10, py + 40).result, 'built');
+  assert.equal(world.tryBuildAt('trap', px + 90, py + 40).result, 'max-traps');
+  assert.equal(world.buildCheck('trap'), 'max-traps');
+});
