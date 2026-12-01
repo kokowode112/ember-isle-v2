@@ -4690,10 +4690,14 @@ export function createRenderer(canvas) {
       // Seven entries cannot fit one 1240 px line even at 10 px (measured
       // 1368 px), so the Warden crafts show only once the keeper actually
       // holds a Heart — before that they would only ever say "need heart".
+      // P1-2: the bench-crafts line itself stays hidden until the player
+      // holds one of the crafts' distinctive materials (glowdust / shell
+      // / fang / meat) — before that it reads as noise on the cover.
       const inv = invOf(state);
+      const hasBenchMat = inv.glowdust > 0 || inv.shell > 0 || inv.fang > 0 || inv.meat > 0;
       line = inv.heart > 0
         ? `[Z] Blade ${costStr(COSTS.blade)}  ·  [X] W-Plate ${costStr(COSTS.wardplate)}`
-        : '[V] Mothwing  ·  [B] Lamp  ·  [G] Plate  ·  [J] Charm  ·  [K] Boots — bench crafts';
+        : hasBenchMat ? '[V] Mothwing  ·  [B] Lamp  ·  [G] Plate  ·  [J] Charm  ·  [K] Boots — bench crafts' : '';
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
     }
