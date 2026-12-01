@@ -4,6 +4,8 @@
 // Sounds are synthesised with WebAudio — no audio files.
 // ?seed=N fixes the island. ?shot=start|day|night|end (with &seed=N) stages
 // that scene instead of running the loop, paints it twice, sets __shotReady.
+// In shot mode only: &map=1 opens the large-map overlay, &panel=goals or
+// &panel=inventory opens that panel, for screenshot verification.
 import { BEST_KEY, COSTS, FIELD, STEP } from './config.js';
 import { createWorld, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
 import { ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
@@ -88,6 +90,12 @@ function saveBest(value) {
 
 function runShot(name) {
   const scene = stageShot(name, world);
+  // Staging-only hooks for screenshot verification: &map=1 opens the
+  // large-map overlay, &panel=goals|inventory opens that panel. These
+  // only run in ?shot= mode, never in a real game.
+  if (params.get('map') === '1') world.state.ui.largeMap = true;
+  if (params.get('panel') === 'goals') world.state.ui.showGoals = true;
+  if (params.get('panel') === 'inventory') world.state.ui.showInventory = true;
   let painted = 0;
   function paint() {
     renderer.draw(world.state, scene.screen, scene.best);
@@ -168,6 +176,8 @@ function runGame() {
       case 'KeyT':
         world.state.talentPanel = !world.state.talentPanel;
         return '';
+      case 'KeyL': world.toggleUi('goals'); return '';
+      case 'KeyI': world.toggleUi('inventory'); return '';
       default: return '';
     }
   }
@@ -194,12 +204,41 @@ function runGame() {
     }
     return false;
   }
+  /** Row 2 of the hotbar shows only when an action is actually available
+   *  (Batch 6) — the same rule render.js draws by, so a click on the empty
+   *  row falls through to the world instead of a hidden button. */
+  function row2Visible() {
+    const inv = world.state.inventory;
+    const p = world.state.player;
+    let fire = false;
+    for (const s of world.state.structures) {
+      if ((s.kind === 'campfire' || s.kind === 'signal') && Math.hypot(s.x - p.x, s.y - p.y) <= 170) { fire = true; break; }
+    }
+    let wolfNear = false;
+    for (const w of world.state.wolves) {
+      if (w && !w.tamed && w.kind !== 'alpha' && Math.hypot(w.x - p.x, w.y - p.y) < 130) { wolfNear = true; break; }
+    }
+    const tools = world.state.tools || {};
+    const afford = (c) => Object.keys(c).every((k) => (inv[k] || 0) >= c[k]);
+    if (fire && ((inv.berries || 0) >= 2 || (inv.meat || 0) >= 1)) return true;
+    if ((inv.wood || 0) > 0 || (inv.glowdust || 0) > 0) return true;
+    if (wolfNear && (inv.berries || 0) >= 2) return true;
+    if (nearBench()) {
+      if (afford(COSTS.hatchet) && !tools.hatchet) return true;
+      if (afford(COSTS.cloak) && !tools.cloak) return true;
+      if (afford(COSTS.torch) && !tools.torch) return true;
+      if (afford(COSTS.bow) && !tools.bow) return true;
+      if (afford(COSTS.shiv) && !tools.shiv) return true;
+    }
+    return false;
+  }
   function hotbarKey(x, y) {
     if (y >= 662 && y <= 708 && x >= 176) {
       const i = Math.floor((x - 176) / 156);
       if (i >= 0 && i < 6 && x - 176 - i * 156 <= 148) return HOTBAR_KEYS[i];
     }
     if (y >= 566 && y <= 612) {
+      if (!row2Visible()) return '';
       const n = nearBench() ? 8 : 3;
       const total = n * 132 + (n - 1) * 8;
       const x0 = (FIELD.width - total) / 2;
@@ -252,9 +291,6 @@ function runGame() {
       world.toast(audio.muted ? 'Muted (N)' : 'Sound on (N)', 'info');
       announce(audio.muted ? 'Muted.' : 'Sound on.');
     }
-    if (actions & ACTION_MINIMAP) {
-      world.state.ui.minimap = !world.state.ui.minimap;
-    }
     // A stone panel waits for any key/click to dismiss; the world holds still (see frame()).
     if (world.state.stonePanel) {
       if (actions || clicks.length > 0 || pressed.length > 0) {
@@ -299,6 +335,17 @@ function runGame() {
       }
       return;
     }
+    // M toggles the large-map overlay (Batch 6) — the small circular
+    // minimap stays always-on; M no longer hides it.
+    if (actions & ACTION_MINIMAP) {
+      world.toggleUi('largeMap');
+    }
+    // Large map open: Esc (or P) closes it instead of pausing; the world
+    // keeps running underneath, so this returns before the pause toggle.
+    if (world.state.ui.largeMap && (actions & ACTION_PAUSE)) {
+      world.toggleUi('largeMap');
+      return;
+    }
     // Menu screens: Space/Enter starts; on end screens only the Play again
     // button restarts — a stray click does not (same rect as render.js).
     if (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN) {
@@ -338,11 +385,40 @@ function runGame() {
       if (world.state.dawnSummary && (actions || pressed.length > 0 || clicks.length > 0)) {
         world.state.dawnSummary = null;
       }
+      const ui = world.state.ui;
+      const panelOpen = ui.showGoals === true || ui.showInventory === true;
       for (const code of pressed) {
+        if (panelOpen) {
+          // A goals / inventory panel is open: only its own toggle (or the
+          // other panel's, or help) gets through — gameplay keys are
+          // swallowed, so reading the list never eats a berry by accident.
+          if (code === 'KeyL') world.toggleUi('goals');
+          else if (code === 'KeyI') world.toggleUi('inventory');
+          else if (code === 'KeyH' || code === 'Slash') ui.help = !ui.help;
+          continue;
+        }
         const sound = doKey(code);
         if (sound) audio.play(sound);
       }
-      for (const click of clicks) doClick(click);
+      for (const click of clicks) {
+        if (ui.showGoals === true || ui.showInventory === true) {
+          ui.showGoals = false;
+          ui.showInventory = false;
+          audio.play('uiClick');
+          continue;
+        }
+        if (ui.largeMap === true) {
+          const p = toLogical(click);
+          if (Math.hypot(p.x - 640, p.y - 360) <= 230) {
+            world.toggleUi('largeMap');
+            audio.play('uiClick');
+            continue;
+          }
+          // A click outside the big map still plays through to the world;
+          // the map stays open and the world keeps running.
+        }
+        doClick(click);
+      }
     }
   }
 

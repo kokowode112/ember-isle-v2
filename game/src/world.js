@@ -36,7 +36,8 @@
 // tooFar {x,y,t} | null, tutToast, toasts [{text,kind,t,dur}], floaters
 // [{x,y,text,life,maxLife}], zone ('meadow'|'wildwood'|'deep'), deepWarning,
 // sanityFray (=whisper), lightRadius, shake, explored (Set "gx,gy"),
-// mapCell (120), showMinimap, muted, newBest, ui {minimap,muted,help,hover}.
+// mapCell (120), showMinimap, muted, newBest, ui {minimap,muted,help,hover,
+// showGoals,showInventory,largeMap}.
 //
 // WORLD API — createWorld(seed): { state, reset, step, clickAt, tryGatherAt,
 // tryAttackAt, tryInteract, tryBuild, tryCraft, eatBerry, cookMeal,
@@ -74,6 +75,17 @@ export function zoneAt(x, y) {
   if (r < ZONES.meadow) return 'meadow';
   if (r < ZONES.wildwood) return 'wildwood';
   return 'deep';
+}
+
+/** The current objective: the first undone goal's label, or '' when all
+ *  8 are done. The HUD's one-line objective and the pause screen share it,
+ *  so the "next" goal can never drift between the two. */
+export function nextUndoneGoal(goals) {
+  if (!Array.isArray(goals)) return '';
+  for (const g of goals) {
+    if (g && g.done !== true && typeof g.label === 'string' && g.label) return g.label;
+  }
+  return '';
 }
 
 function phaseOf(t) {
@@ -224,7 +236,7 @@ export function createWorld(seed) {
       showMinimap: true,
       muted: false,
       newBest: false,
-      ui: { minimap: true, muted: false },
+      ui: { minimap: true, muted: false, showGoals: false, showInventory: false, largeMap: false },
     };
   }
 
@@ -2668,9 +2680,22 @@ export function createWorld(seed) {
   }
 
   reset();
+  // -- HUD panels (Batch 6) ---------------------------------------------
+  // One place owns the on-demand panel bits, so main.js key handling and
+  // the tests flip the same state: 'goals' (L), 'inventory' (I),
+  // 'largeMap' (M). Returns the new value, or false for an unknown panel.
+  function toggleUi(panel) {
+    const key = panel === 'goals' ? 'showGoals'
+      : panel === 'inventory' ? 'showInventory'
+        : panel === 'largeMap' ? 'largeMap' : '';
+    if (!key) return false;
+    state.ui[key] = state.ui[key] !== true;
+    return state.ui[key];
+  }
+
   return {
     state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
-    buyTalent, eatBerry, cookMeal, feedEmber, befriendWolf, toast: pushToast,
+    buyTalent, eatBerry, cookMeal, feedEmber, befriendWolf, toast: pushToast, toggleUi,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,
   };

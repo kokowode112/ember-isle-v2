@@ -9,6 +9,7 @@
 // 1200,1200, edge 1150, Meadow < 520, Wildwood < 950; state.island wins.
 // ---------------------------------------------------------------------------
 import { COSTS } from './config.js';
+import { nextUndoneGoal } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -3401,7 +3402,7 @@ export function createRenderer(canvas) {
 
   function drawVitals(state, best) {
     const w = 252;
-    panel(14, 14, w, 158);
+    panel(14, 14, w, 132);
     let y = 30;
     for (const def of METER_DEFS) {
       const max = def.key === 'health' ? M.max(1, num(state.maxHp, 100)) : 100;
@@ -3422,47 +3423,64 @@ export function createRenderer(canvas) {
       text(String(M.round(value)), 200, y + 11, 12, value < 25 ? '#ff8a7a' : '#eef1f5', 'left', true);
       y += 21;
     }
-    const goalsDone = arr(state.goals).filter((g) => g && g.done).length;
-    text(`Score ${num(state.score, 0)}   Best ${M.max(num(state.score, 0), num(best, 0))}   ◆ ${goalsDone}/8`, 26, 160, 13, '#c8d0dc', 'left', true);
+    // No Score/Best/goals-count line here any more (Batch 6): Score lives
+    // next to the day panel, Best only on the end and pause screens.
   }
 
-  function drawGoalsAndQuest(state) {
+  /** The one always-on objective line: the next undone goal only. The
+   *  full 8-goal checklist lives in the L overlay and the pause screen. */
+  function drawCurrentGoal(state) {
+    const goals = arr(state.goals);
+    const next = nextUndoneGoal(goals);
+    const y = 154;
+    panel(14, y, 252, 30);
+    if (next) {
+      text('▶', 26, y + 20, 13, '#f2c94c', 'left', true);
+      text(next, 44, y + 20, 13, '#eef1f5', 'left');
+    } else if (goals.length > 0) {
+      text('★ All goals done!', 26, y + 20, 13, '#63c74d', 'left', true);
+    }
+    text('[L]', 252, y + 20, 11, '#8b93a3', 'right', true);
+  }
+
+  /** The full 8-goal checklist + starter quest, as a centred overlay —
+   *  opened with L, or from the pause screen (which draws its own copy).
+   *  Shown only while ui.showGoals is true. */
+  function drawGoalsPanel(state) {
+    const ui = state && typeof state.ui === 'object' && state.ui !== null ? state.ui : EMPTY_OBJ;
+    if (ui.showGoals !== true) return;
     const goals = arr(state.goals);
     const quest = questOf(state);
-    let y = 180;
-    const undone = goals.filter((g) => g && !g.done);
-    const doneCount = goals.length - undone.length;
-    const shown = undone.length; // all 8: the signal-fire end goal stays visible
-    const gh = 28 + shown * 19;
-    panel(14, y, 252, gh);
-    text(`Goals ${doneCount}/${goals.length}`, 26, y + 21, 13, '#f2c94c', 'left', true);
-    if (undone.length === 0 && goals.length > 0) {
-      text('All goals done! ★', 26, y + 42, 13, '#63c74d', 'left');
-    } else {
-      for (let i = 0; i < shown; i += 1) {
-        text('○', 26, y + 41 + i * 19, 12, '#8b93a3', 'left', true);
-        text(undone[i].label || '', 44, y + 41 + i * 19, 13, '#c8d0dc', 'left');
-      }
+    const qUndone = quest.filter((q) => q && q.done !== true);
+    const doneCount = goals.filter((g) => g && g.done).length;
+    const rows = goals.length + qUndone.length;
+    const w = 420;
+    const h = 92 + rows * 20 + 28;
+    const x = (W - w) / 2;
+    const y = (H - h) / 2;
+    fill('rgba(8, 10, 20, 0.55)');
+    rect(0, 0, W, H);
+    panel(x, y, w, h);
+    text(`Goals ${doneCount}/${goals.length}`, W / 2, y + 34, 18, '#f2c94c', 'center', true);
+    let ry = y + 60;
+    for (const g of goals) {
+      const done = g && g.done === true;
+      text(done ? '✓' : '○', x + 30, ry, 13, done ? '#63c74d' : '#8b93a3', 'left', true);
+      text(g && g.label ? g.label : '', x + 52, ry, 14, done ? '#7ee787' : '#eef1f5', 'left');
+      ry += 20;
     }
-    y += gh + 8;
-    if (quest.length > 0) {
-      const qDone = quest.filter((q) => q && q.done).length;
-      if (qDone < quest.length) {
-        const qh = 28 + quest.length * 19;
-        questPanel(14, y, 252, qh);
-        text(`▶  Start here ${qDone}/${quest.length}`, 26, y + 21, 13, '#f2e3a0', 'left', true);
-        for (let i = 0; i < quest.length; i += 1) {
-          const q = quest[i];
-          const done = q && q.done === true;
-          text(done ? '✓' : '○', 26, y + 41 + i * 19, 12, done ? '#63c74d' : '#f2e3a0', 'left', true);
-          text(q && q.label ? q.label : '', 44, y + 41 + i * 19, 13, done ? '#7ee787' : '#f2e3a0', 'left');
-        }
-      }
+    for (const q of qUndone) {
+      text('▶', x + 30, ry, 13, '#f2e3a0', 'left', true);
+      text(q && q.label ? q.label : '', x + 52, ry, 14, '#f2e3a0', 'left');
+      ry += 20;
     }
+    const points = num(state ? state.talentPoints : undefined, 0);
+    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, W / 2, y + h - 34, 13, '#63c74d', 'center');
+    text('L or click to close', W / 2, y + h - 14, 12, '#8b93a3', 'center');
   }
 
   function drawDayPanel(state) {
-    const w = 340;
+    const w = 300;
     const x = (W - w) / 2;
     panel(x, 14, w, 54);
     const zone = zoneKeyOf(state, islandOf(state));
@@ -3475,6 +3493,8 @@ export function createRenderer(canvas) {
     rect(x + 16, 46, w - 32, 7);
     fill('#f2c94c');
     rect(x + 17, 47, (w - 34) * frac, 5);
+    // The one always-on Score number, just right of the day panel.
+    text(`Score ${num(state.score, 0)}`, x + w + 14, 36, 14, '#f2c94c', 'left', true);
     if (state && state.deepWarning === true) {
       const bw = 420;
       const bx = (W - bw) / 2;
@@ -3483,13 +3503,20 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** The full inventory panel (Batch 6): on-demand only, toggled with I.
+   *  Top-right, as before — the corner is free now that it is not always
+   *  on, and the small minimap lives top-right too, so this panel draws
+   *  AFTER the minimap and covers it while open. */
   function drawInventoryPanel(state) {
+    const ui = state && typeof state.ui === 'object' && state.ui !== null ? state.ui : EMPTY_OBJ;
+    if (ui.showInventory !== true) return;
     const inv = invOf(state);
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
     panel(x, 14, w, 300);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
+    text('I to close', x + w - 34, 36, 11, '#8b93a3', 'right', true); // left of the speaker icon at x+w-30
     const rows = [
       ['wood', `Wood × ${inv.wood}`, 'stone', `Stone × ${inv.stone}`],
       ['berries', `Berry × ${inv.berries}`, 'fibre', `Fibre × ${inv.fibre}`],
@@ -3581,8 +3608,12 @@ export function createRenderer(canvas) {
     return false;
   }
 
+  /** Contextual prompt only (Batch 6): the permanent full-controls line
+   *  is gone. This draws only when there is something contextual to say —
+   *  bench crafts, cooking by the fire, or the promptOf nudge (wolf close,
+   *  Ember low, signal ready). Otherwise it draws nothing at all. */
   function drawHintBar(state) {
-    let line;
+    let line = '';
     const atBench = nearStructure(state, 'bench', 140);
     if (atBench) {
       // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
@@ -3596,11 +3627,10 @@ export function createRenderer(canvas) {
         : `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  [G] Plate ${costStr(COSTS.plate)}  ·  [J] Charm ${costStr(COSTS.charm)}  ·  [K] Boots ${costStr(COSTS.boots)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
-    } else {
-      line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · C cook · T talents · M map · N mute · H help · P pause';
     }
     const prompt = promptOf(state);
-    if (prompt) line += '  ·  ' + prompt;
+    if (prompt) line += (line ? '  ·  ' : '') + prompt;
+    if (!line) return;
     // The bench line lists seven letter-key crafts and can run long: shrink
     // the font (13 -> 10 px) until it fits the 1240 px panel instead of
     // running off the right edge.
@@ -3685,18 +3715,24 @@ export function createRenderer(canvas) {
         { key: '[0]', name: 'Spore Shiv', cost: costStr(COSTS.shiv), can: afford(COSTS.shiv, inv) && !tools.shiv },
       );
     }
-    row(row2, 566, 132);
+    // Row 2 only when an action is actually available (Batch 6): at the
+    // start of a run, with an empty pack and no bench nearby, it stays
+    // hidden instead of showing three greyed-out buttons. main.js mirrors
+    // this rule in hotbarKey, so clicks on the empty row hit the world.
+    if (row2.some((b) => b.can)) row(row2, 566, 132);
   }
 
-  function drawMinimap(state) {
-    if (!uiOf(state).minimap) return;
+  /** Shared map painter: a circular, north-up, top-down map (Batch 6).
+   *  Small (r 75, top-right) and large (r 230, centred overlay) share it;
+   *  `large` doubles marker sizes and adds zone names. Explored cells
+   *  show darkened zone tints; unexplored cells are covered by overlapping
+   *  soft dark discs — no per-cell diamonds, no moiré. Night dims the
+   *  ground; markers stay bright. */
+  function drawMapInto(state, cx, cy, r, large) {
     const island = islandOf(state);
     const seed = num(state.seed, 1);
-    const cx = 1159;
-    const cy = 605;
-    const hw = 107;
-    const hh = 57;
-    const s = hw / island.radius;
+    const k = large ? 2 : 1;
+    const s = r / island.radius;
     if (seed !== exploredSeed) {
       exploredMine.clear();
       exploredSeed = seed;
@@ -3715,24 +3751,50 @@ export function createRenderer(canvas) {
       }
     }
     const toMap = (wx, wy) => ({
-      x: cx + ((wx - wy) / 2 - (island.cx - island.cy) / 2) * s,
-      y: cy + ((wx + wy) / 4 - (island.cx + island.cy) / 4) * s,
+      x: cx + (wx - island.cx) * s,
+      y: cy + (wy - island.cy) * s,
     });
-    fill('rgba(12, 15, 24, 0.88)');
-    rect(cx + hw - 236, cy - hh - 32, 236, 30);
-    text('Map [M]  ▲ you  ● foe', cx + hw, cy - hh - 20, 12, '#eef1f5', 'right', true);
-    text('◆ stone  ● fire  ■ bench', cx + hw, cy - hh - 6, 12, '#eef1f5', 'right', true);
-    fill('#0c0f18');
-    diamondPath(cx, cy, hw + 5, hh + 5);
-    ctx.fill();
+    const dot = (wx, wy, rad, color, alpha) => {
+      const p = toMap(wx, wy);
+      ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+      fill(color);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    };
+    const ring = (wx, wy, rad, color, lw) => {
+      const p = toMap(wx, wy);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, M.PI * 2);
+      ctx.stroke();
+    };
     ctx.save();
-    diamondPath(cx, cy, hw, hh);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, M.PI * 2);
     ctx.clip();
     fill('#0d1f33');
-    rect(cx - hw, cy - hh, hw * 2, hh * 2);
+    rect(cx - r, cy - r, r * 2, r * 2);
+    // Zone tints, darkened: deep disc, then wildwood, then meadow.
+    fill(ZONE.deep.dark);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, M.PI * 2);
+    ctx.fill();
+    fill(ZONE.wildwood.dark);
+    ctx.beginPath();
+    ctx.arc(cx, cy, island.wildwoodR * s, 0, M.PI * 2);
+    ctx.fill();
+    fill(ZONE.meadow.dark);
+    ctx.beginPath();
+    ctx.arc(cx, cy, island.meadowR * s, 0, M.PI * 2);
+    ctx.fill();
+    // Fog of war: one soft dark disc per unexplored cell, overlapping so
+    // the edge reads as a fog boundary rather than a grid.
     const cols = M.ceil((island.radius * 2) / cell);
-    const rows = cols;
-    for (let gy = 0; gy < rows; gy += 1) {
+    ctx.beginPath();
+    for (let gy = 0; gy < cols; gy += 1) {
       for (let gx = 0; gx < cols; gx += 1) {
         const wx = originX + gx * cell + cell / 2;
         const wy = originY + gy * cell + cell / 2;
@@ -3749,38 +3811,52 @@ export function createRenderer(canvas) {
             seen = state.exploredGrid.data[gi] === 1 || state.exploredGrid.data[gi] === true;
           }
         }
+        if (seen) continue;
         const p = toMap(wx, wy);
-        const zone = zoneAt(wx, wy, island);
-        fill(seen ? ZONE[zone].base : '#16283e');
-        diamondPath(p.x, p.y, (cell * s) / 2 + 0.5, (cell * s) / 4 + 0.5);
-        ctx.fill();
+        ctx.moveTo(p.x + cell * s * 0.78, p.y);
+        ctx.arc(p.x, p.y, cell * s * 0.78, 0, M.PI * 2);
       }
     }
-    // Night dims the map (markers drawn after stay bright).
+    fill('rgba(22, 40, 62, 0.94)');
+    ctx.fill();
+    // Round the explored blob: a soft dark falloff around the keeper, so
+    // the edge of the explored square reads as fog rather than a cut.
+    const pp0 = toMap(px, py);
+    const fogR = 6.5 * cell * s;
+    const fogGrad = ctx.createRadialGradient(pp0.x, pp0.y, fogR * 0.55, pp0.x, pp0.y, fogR);
+    fogGrad.addColorStop(0, 'rgba(22, 40, 62, 0)');
+    fogGrad.addColorStop(0.75, 'rgba(22, 40, 62, 0)');
+    fogGrad.addColorStop(1, 'rgba(22, 40, 62, 0.6)');
+    fill(fogGrad);
+    ctx.beginPath();
+    ctx.arc(pp0.x, pp0.y, fogR, 0, M.PI * 2);
+    ctx.fill();
+    // Night dims the ground (markers drawn after stay bright).
     const dark = darknessOf(state);
     if (dark > 0.02) {
-      fill(`rgba(7, 8, 26, ${dark * 0.6})`);
-      diamondPath(cx, cy, hw, hh);
-      ctx.fill();
+      fill(`rgba(7, 8, 26, ${dark * 0.55})`);
+      rect(cx - r, cy - r, r * 2, r * 2);
     }
+    // Zone rings: thin lines, true circles now that the map is round.
     ctx.strokeStyle = 'rgba(238, 241, 245, 0.28)';
-    ctx.lineWidth = 2;
-    const c = toMap(island.cx, island.cy);
+    ctx.lineWidth = large ? 2 : 1.5;
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y, island.meadowR * s, (island.meadowR * s) / 2, 0, 0, M.PI * 2);
+    ctx.arc(cx, cy, island.meadowR * s, 0, M.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.ellipse(c.x, c.y, island.wildwoodR * s, (island.wildwoodR * s) / 2, 0, 0, M.PI * 2);
+    ctx.arc(cx, cy, island.wildwoodR * s, 0, M.PI * 2);
     ctx.stroke();
     const pulse = 0.6 + M.sin(clock * 4) * 0.4;
     const markStone = (x, y, read) => {
       const p = toMap(x, y);
+      ctx.globalAlpha = read === true ? 0.55 : pulse;
       fill('#0c0f18');
-      diamondPath(p.x, p.y, 6, 4);
+      diamondPath(p.x, p.y, 7 * k, 7 * k);
       ctx.fill();
       fill(read === true ? '#8ff5e0' : '#5ec8b8');
-      diamondPath(p.x, p.y, 4, 3);
+      diamondPath(p.x, p.y, 5 * k, 5 * k);
       ctx.fill();
+      ctx.globalAlpha = 1;
     };
     for (const st of arr(state.stones)) {
       if (st) markStone(num(st.x, 0), num(st.y, 0), st.read === true);
@@ -3795,40 +3871,29 @@ export function createRenderer(canvas) {
         ctx.globalAlpha = pulse;
         fill(st2.kind === 'signal' ? '#f2c94c' : '#e8862e');
         ctx.beginPath();
-        ctx.arc(p.x, p.y, st2.kind === 'signal' ? 5 : 4, 0, M.PI * 2);
+        ctx.arc(p.x, p.y, (st2.kind === 'signal' ? 6 : 5) * k, 0, M.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
       } else if (st2.kind === 'bench') {
         fill('#a8763e');
-        rect(p.x - 3, p.y - 3, 6, 6);
+        rect(p.x - 4 * k, p.y - 4 * k, 8 * k, 8 * k);
       }
     }
     // Boars show by day (brown); wolves and moths only show at night.
     for (const w of arr(state.wolves)) {
       if (!w || w.kind !== 'boar') continue;
-      const p = toMap(num(w.x, 0), num(w.y, 0));
-      fill('#c98a4b');
-      rect(p.x - 2, p.y - 2, 4, 4);
+      dot(num(w.x, 0), num(w.y, 0), 5 * k, '#c98a4b');
     }
     if (darknessOf(state) > 0.5) {
       for (const w of arr(state.wolves)) {
-        if (!w || w.kind === 'boar' || w.kind === 'lurker' || w.kind === 'spitter' || w.kind === 'crab' || w.kind === 'mimic') continue;
-        const p = toMap(num(w.x, 0), num(w.y, 0));
-        if (w.kind === 'moth') {
-          fill('#ffb347');
-          rect(p.x - 1, p.y - 1, 3, 3);
-        } else if (w.kind === 'wisp') {
-          // Mist Wisp: pale violet, night only like the other night monsters.
-          fill('#c9a8ff');
-          rect(p.x - 1, p.y - 1, 3, 3);
-        } else if (w.kind === 'bat') {
-          // Nightwing: deep purple, night only.
-          fill('#7a3a8a');
-          rect(p.x - 2, p.y - 2, 4, 4);
-        } else {
-          fill(w.kind === 'alpha' ? '#ff4d3d' : '#e5534b');
-          rect(p.x - 2, p.y - 2, 4, 4);
-        }
+        if (!w || w.kind === 'boar' || w.kind === 'lurker' || w.kind === 'spitter' || w.kind === 'crab' || w.kind === 'mimic' || w.kind === 'warden') continue;
+        if (w.kind === 'moth') dot(num(w.x, 0), num(w.y, 0), 3 * k, '#ffb347');
+        else if (w.kind === 'wisp') dot(num(w.x, 0), num(w.y, 0), 4 * k, '#c9a8ff');
+        else if (w.kind === 'bat') dot(num(w.x, 0), num(w.y, 0), 4 * k, '#7a3a8a');
+        else if (w.kind === 'alpha') {
+          dot(num(w.x, 0), num(w.y, 0), 6 * k, '#ff4d3d');
+          ring(num(w.x, 0), num(w.y, 0), 9 * k, '#f2c94c', 2);
+        } else dot(num(w.x, 0), num(w.y, 0), 5 * k, '#e5534b');
       }
     }
     // Lurkers and Spitters live in the Wildwood by day and night: the
@@ -3839,23 +3904,18 @@ export function createRenderer(canvas) {
     // point — only once revealed and attacking (bright green).
     for (const w of arr(state.wolves)) {
       if (!w) continue;
-      const p = toMap(num(w.x, 0), num(w.y, 0));
       if (w.kind === 'lurker') {
         const mode = w.mode || w.state || 'burrowed';
         if (mode === 'burrowed') continue;
-        fill('#a8b84a');
-        rect(p.x - 2, p.y - 2, 4, 4);
+        dot(num(w.x, 0), num(w.y, 0), 4 * k, '#a8b84a');
       } else if (w.kind === 'spitter') {
-        fill('#b678e0');
-        rect(p.x - 2, p.y - 2, 4, 4);
+        dot(num(w.x, 0), num(w.y, 0), 4 * k, '#b678e0');
       } else if (w.kind === 'crab') {
-        fill('#8b93a3');
-        rect(p.x - 2, p.y - 2, 4, 4);
+        dot(num(w.x, 0), num(w.y, 0), 4 * k, '#8b93a3');
       } else if (w.kind === 'mimic') {
         const mode = w.mode || w.state || 'disguise';
         if (mode === 'disguise') continue;
-        fill('#8be06e');
-        rect(p.x - 2, p.y - 2, 4, 4);
+        dot(num(w.x, 0), num(w.y, 0), 4 * k, '#8be06e');
       } else if (w.kind === 'warden') {
         // Hollow Warden: a large purple-red dot with a gold ring. Awake
         // it always shows; asleep at its fixed point it shows only to
@@ -3863,57 +3923,105 @@ export function createRenderer(canvas) {
         const mode = w.mode || w.state || 'dormant';
         const compass = Array.isArray(state.accessories) && state.accessories.indexOf('compass') >= 0;
         if (mode === 'dormant' && !compass) continue;
-        fill('#c94a8a');
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 5, 0, M.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#f2c94c';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 7.5, 0, M.PI * 2);
-        ctx.stroke();
+        dot(num(w.x, 0), num(w.y, 0), 7 * k, '#c94a8a');
+        ring(num(w.x, 0), num(w.y, 0), 10 * k, '#f2c94c', 2);
       }
     }
     // The Memory Compass: unread stones get a gold ring, and the boss
     // positions (Warden + Alpha) get one too, day or night.
     if (Array.isArray(state.accessories) && state.accessories.indexOf('compass') >= 0) {
-      ctx.strokeStyle = '#f2c94c';
-      ctx.lineWidth = 2;
       for (const st of arr(state.stones)) {
         if (!st || st.read === true) continue;
-        const p = toMap(num(st.x, 0), num(st.y, 0));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 7, 0, M.PI * 2);
-        ctx.stroke();
+        ring(num(st.x, 0), num(st.y, 0), 8 * k, '#f2c94c', 2);
       }
       for (const w of arr(state.wolves)) {
         if (!w || (w.kind !== 'alpha' && w.kind !== 'warden')) continue;
-        const p = toMap(num(w.x, 0), num(w.y, 0));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 8, 0, M.PI * 2);
-        ctx.stroke();
+        ring(num(w.x, 0), num(w.y, 0), 9 * k, '#f2c94c', 2);
       }
     }
+    // Player: white arrow, 8 px, with facing (north-up, no rotation).
     const pp = toMap(px, py);
     const facing = facingRadians(player);
-    const fdx = M.cos(facing) - M.sin(facing);
-    const fdy = (M.cos(facing) + M.sin(facing)) * 0.5;
     ctx.save();
     ctx.translate(pp.x, pp.y);
-    ctx.rotate(M.atan2(fdy, fdx) + M.PI / 2);
+    ctx.rotate(facing + M.PI / 2);
     fill('#ffffff');
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(4, 5);
-    ctx.lineTo(-4, 5);
+    ctx.moveTo(0, -8 * k);
+    ctx.lineTo(5 * k, 6 * k);
+    ctx.lineTo(-5 * k, 6 * k);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
     ctx.restore();
-    ctx.strokeStyle = '#57648a';
-    ctx.lineWidth = 2;
-    diamondPath(cx, cy, hw + 2, hh + 2);
+    // Chunky 3 px border in the HUD panel style, plus a 1 px bright edge.
+    ctx.strokeStyle = '#0c0f18';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 1, 0, M.PI * 2);
     ctx.stroke();
+    ctx.strokeStyle = '#57648a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, M.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(200, 162, 74, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 3, 0, M.PI * 2);
+    ctx.stroke();
+    if (large) {
+      // Zone names inside the big map: Meadow near the centre, Wildwood
+      // along the top of its ring, Deep Isle along the bottom (the top
+      // of the circle is where the wave banner lands, so it stays clear).
+      textOutlined('Meadow', cx, cy - 20, 16, '#eef1f5', 'center', true);
+      textOutlined('Wildwood', cx, cy - ((island.meadowR + island.wildwoodR) / 2) * s, 16, '#eef1f5', 'center', true);
+      textOutlined('Deep Isle', cx, cy + ((island.wildwoodR + island.radius) / 2) * s, 16, '#eef1f5', 'center', true);
+    }
+  }
+
+  /** Small circular minimap, top-right (Batch 6): the inventory panel is
+   *  on-demand now, so the corner is free — and the bottom-right would
+   *  collide with hotbar row 2 when a bench is near (8 buttons span to
+   *  x ≈ 1196, y 566–612). No permanent legend any more; M opens the
+   *  large map. */
+  function drawMinimap(state) {
+    if (!uiOf(state).minimap) return;
+    drawMapInto(state, 1198, 89, 75, false);
+  }
+
+  /** Large map overlay (M): centred ~460 px circle with zone names and a
+   *  legend row. M / Esc closes it; the world keeps running underneath
+   *  (this draws no hold on the simulation — see main.js). */
+  function drawLargeMap(state) {
+    const ui = state && typeof state.ui === 'object' && state.ui !== null ? state.ui : EMPTY_OBJ;
+    if (ui.largeMap !== true) return;
+    fill('rgba(8, 10, 20, 0.55)');
+    rect(0, 0, W, H);
+    drawMapInto(state, 640, 360, 230, true);
+    // Legend row under the circle, one coloured segment per marker.
+    const rows = [
+      [['▲ ', '#ffffff', 'you  '], ['◆ ', '#5ec8b8', 'stone  '], ['● ', '#e8862e', 'fire  '], ['■ ', '#a8763e', 'bench  '], ['● ', '#e5534b', 'wolf  '], ['◎ ', '#ff4d3d', 'alpha  '], ['M / Esc to close', '#f2c94c', '']],
+      [['● ', '#c98a4b', 'boar  '], ['● ', '#ffb347', 'moth  '], ['● ', '#a8b84a', 'lurker  '], ['● ', '#b678e0', 'spitter  '], ['● ', '#c9a8ff', 'wisp  '], ['● ', '#7a3a8a', 'bat  '], ['● ', '#8b93a3', 'crab  '], ['● ', '#8be06e', 'mimic  '], ['● ', '#c94a8a', 'warden']],
+    ];
+    ctx.font = font(14, true);
+    for (let ri = 0; ri < rows.length; ri += 1) {
+      const segs = rows[ri];
+      let total = 0;
+      for (const [sym, , label] of segs) total += ctx.measureText(sym + label).width;
+      let lx = (W - total) / 2;
+      const ly = 360 + 230 + 30 + ri * 22;
+      for (const [sym, color, label] of segs) {
+        fill(color);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(sym, lx, ly);
+        lx += ctx.measureText(sym).width;
+        fill('#eef1f5');
+        ctx.fillText(label, lx, ly);
+        lx += ctx.measureText(label).width;
+      }
+    }
   }
 
   /** Boss HP bars: the Hollow Warden while its fight is active, and the
@@ -4053,7 +4161,7 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 340;
+    const h = 392;
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
@@ -4066,7 +4174,8 @@ export function createRenderer(canvas) {
       'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
       'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
       'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
-      'T — talents (1 point per goal / stone / boss) · M — map · N — mute · H — this help · P / Esc — pause',
+      'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',
+      'M — large map (the world keeps running) · N — mute · H — this help · P / Esc — pause',
       'A Nightwing is only hittable on the ground after its swoop.',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
       'build the signal fire (4) and be rescued at dawn.',
@@ -4223,9 +4332,9 @@ export function createRenderer(canvas) {
       'Read 3 memories, build the signal fire (4), and be rescued at dawn.',
       'Build a workbench (3) and craft an Ember Hatchet (5) and a Thorn Cloak (6); deeper parts of the isle',
       'pay more — and the Grey Alpha hunts from the second night.',
-      'Follow the Goals list (top left) — each goal is +10, and the island throws a surprise at you about once a minute.',
+      'Press L for the full Goals list — each goal is +10, and the island throws a surprise at you about once a minute.',
       'WASD move · Shift sprint · Click chop / fight · E eat · C cook by the fire · 1 campfire · 2 shelter · 3 bench',
-      '4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap · Q feed Ember · F befriend wolf · M map · N mute · P pause',
+      '4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap · Q feed Ember · F befriend wolf · L goals · I pack · M map · N mute · P pause',
     ];
     for (let i = 0; i < story.length; i += 1) {
       ctx.fillText(story[i], W / 2, y + 32 + i * 21);
@@ -4245,7 +4354,10 @@ export function createRenderer(canvas) {
     text('or press Space', W / 2, 664, 14, '#8b93a3', 'center');
   }
 
-  function drawPause(state) {
+  /** Pause screen (Batch 6): Score / Best plus the full 8-goal checklist
+   *  live here, so the pause menu is the other place the whole list is
+   *  visible besides the L overlay. */
+  function drawPause(state, best) {
     fill('rgba(8, 10, 20, 0.55)');
     rect(0, 0, W, H);
     const stones = arr(state ? state.stones : undefined).filter((s) => s && s.read === true);
@@ -4254,7 +4366,11 @@ export function createRenderer(canvas) {
       const wrapped = wrapLines(`◆ ${s.index + 1}: ${s.text}`, 72);
       for (let i = 0; i < wrapped.length; i += 1) jLines.push(i === 0 ? wrapped[i] : `   ${wrapped[i]}`);
     }
-    const h = 240 + M.max(1, jLines.length) * 18;
+    const goals = arr(state ? state.goals : undefined);
+    const goalsDone = goals.filter((g) => g && g.done).length;
+    const points = num(state ? state.talentPoints : undefined, 0);
+    const score = num(state ? state.score : undefined, 0);
+    const h = 322 + goals.length * 18 + (M.max(1, jLines.length) - 1) * 18;
     const w = 860;
     const x = (W - w) / 2;
     const y = (H - h) / 2;
@@ -4266,14 +4382,22 @@ export function createRenderer(canvas) {
       'Q feed Ember · C cook by the fire · E eat berries · F befriend a wolf (2 berries)',
       '1 campfire · 2 shelter · 3 bench · 4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap',
       '9 Thorn Bow · 0 Spore Shiv · V Mothwing Cloak · B Lure Lamp · click a distant foe with the Bow to shoot',
-      'T talents · M map · N mute · H help',
+      'L goals · I inventory · T talents · M large map · N mute · H help',
     ];
     for (let i = 0; i < controls.length; i += 1) text(controls[i], W / 2, y + 108 + i * 20, 14, '#c8d0dc', 'center');
-    text(`Memories ${stones.length}/5`, W / 2, y + 200, 14, '#f2c94c', 'center', true);
+    text(`Score ${score}  ·  Best ${M.max(score, num(best, 0))}  ·  Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, W / 2, y + 214, 14, '#f2c94c', 'center', true);
+    text(`Goals ${goalsDone}/${goals.length}`, W / 2, y + 238, 14, '#f2c94c', 'center', true);
+    for (let i = 0; i < goals.length; i += 1) {
+      const g = goals[i];
+      const done = g && g.done === true;
+      text(`${done ? '✓' : '○'} ${g && g.label ? g.label : ''}`, W / 2, y + 260 + i * 18, 13, done ? '#7ee787' : '#c8d0dc', 'center');
+    }
+    const memY = y + 260 + goals.length * 18 + 22;
+    text(`Memories ${stones.length}/5`, W / 2, memY, 14, '#f2c94c', 'center', true);
     if (jLines.length === 0) {
-      text('No memories read yet — find a glowing stone and click it.', W / 2, y + 224, 13, '#8b93a3', 'center');
+      text('No memories read yet — find a glowing stone and click it.', W / 2, memY + 24, 13, '#8b93a3', 'center');
     } else {
-      for (let i = 0; i < jLines.length; i += 1) text(jLines[i], x + 30, y + 224 + i * 18, 13, '#c8d0dc', 'left');
+      for (let i = 0; i < jLines.length; i += 1) text(jLines[i], x + 30, memY + 24 + i * 18, 13, '#c8d0dc', 'left');
     }
   }
 
@@ -4496,12 +4620,14 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) {
       drawPointers(state);
       drawVitals(state, num(best, 0));
-      drawGoalsAndQuest(state);
+      drawCurrentGoal(state);
       drawDayPanel(state);
-      drawInventoryPanel(state);
       drawHintBar(state);
       drawHotbar(state);
       drawMinimap(state);
+      drawLargeMap(state);
+      drawInventoryPanel(state);
+      drawGoalsPanel(state);
       drawBossBar(state);
       drawBanner(state);
       drawDawnSummary(state);
@@ -4509,7 +4635,7 @@ export function createRenderer(canvas) {
       drawTalentPanel(state);
       drawHelp(state);
     }
-    if (screen === SCREEN_PAUSED) drawPause(state);
+    if (screen === SCREEN_PAUSED) drawPause(state, num(best, 0));
     else if (screen === SCREEN_OVER) drawOver(state, num(best, 0));
   }
 

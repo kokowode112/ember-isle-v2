@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, EVENT_OVER } from '../game/src/world.js';
-import { zoneAt } from '../game/src/world.js';
+import { nextUndoneGoal, zoneAt } from '../game/src/world.js';
 import { STEP } from '../game/src/config.js';
 
 const IDLE = { x: 0, y: 0, sprint: false };
@@ -2585,4 +2585,68 @@ test('talent G4 Master Keeper: needs 3 gather talents and 2 points, then each me
   // 1 per stone + 1 from Master Keeper + 1 for completing the 'stone' goal.
   assert.equal(state.talentPoints, 3, 'one stone pays 2 points with Master Keeper (+1 goal)');
   assert.equal(state.stonesRead, 1);
+});
+
+test('Batch 6: HUD panel defaults are all closed, toggleUi flips goals/inventory/largeMap and reset restores them', () => {
+  const world = createWorld(301);
+  const { state } = world;
+  assert.equal(state.ui.showGoals, false, 'goals panel starts closed');
+  assert.equal(state.ui.showInventory, false, 'inventory panel starts closed');
+  assert.equal(state.ui.largeMap, false, 'large map starts closed');
+  assert.equal(state.ui.minimap, true, 'small circular minimap stays always-on');
+  assert.equal(world.toggleUi('goals'), true, 'L opens the goals list');
+  assert.equal(state.ui.showGoals, true);
+  assert.equal(world.toggleUi('goals'), false, 'L closes it again');
+  assert.equal(world.toggleUi('inventory'), true, 'I opens the inventory panel');
+  assert.equal(world.toggleUi('largeMap'), true, 'M opens the large map');
+  assert.equal(world.toggleUi('largeMap'), false, 'M closes the large map');
+  assert.equal(world.toggleUi('nope'), false, 'an unknown panel toggles nothing');
+  assert.equal(state.ui.showInventory, true, 'toggling the map leaves inventory alone');
+  world.reset();
+  assert.equal(world.state.ui.showGoals, false, 'reset closes the goals panel');
+  assert.equal(world.state.ui.showInventory, false, 'reset closes the inventory panel');
+  assert.equal(world.state.ui.largeMap, false, 'reset closes the large map');
+});
+
+test('Batch 6: nextUndoneGoal is the first undone goal, advances as goals complete, and is empty when all 8 are done', () => {
+  const world = createWorld(302);
+  const { state } = world;
+  assert.equal(state.goals.length, 8, 'the full checklist is 8 goals');
+  assert.equal(nextUndoneGoal(state.goals), 'Gather 5 wood');
+  state.goals[0].done = true;
+  assert.equal(nextUndoneGoal(state.goals), 'Build a campfire', 'the one-line objective moves to the next goal');
+  for (const g of state.goals) g.done = true;
+  assert.equal(nextUndoneGoal(state.goals), '', 'no current objective once all goals are done');
+  assert.equal(nextUndoneGoal([]), '');
+  assert.equal(nextUndoneGoal(null), '');
+});
+
+test('Batch 6: pause screen data — the full 8-goal checklist, Score and talent points are all on the state it reads', () => {
+  const world = createWorld(303);
+  const { state } = world;
+  assert.equal(state.goals.length, 8);
+  for (const g of state.goals) {
+    assert.equal(typeof g.label, 'string');
+    assert.ok(g.label.length > 0, 'every goal has a label for the pause checklist');
+    assert.equal(g.done, false);
+  }
+  assert.equal(typeof state.score, 'number', 'Score is on the state for the pause screen');
+  assert.equal(typeof state.talentPoints, 'number', 'talent points are on the state for the pause screen');
+  assert.equal(nextUndoneGoal(state.goals), state.goals[0].label, 'the pause checklist and the HUD line agree on the next goal');
+});
+
+test('Batch 6: the three HUD toggles are independent — opening one never opens or closes another', () => {
+  const world = createWorld(304);
+  const { state } = world;
+  world.toggleUi('goals');
+  world.toggleUi('inventory');
+  assert.equal(state.ui.showGoals, true);
+  assert.equal(state.ui.showInventory, true);
+  assert.equal(state.ui.largeMap, false, 'the large map stays closed while the panels are open');
+  world.toggleUi('largeMap');
+  assert.equal(state.ui.showGoals, true, 'opening the map leaves the goals panel open');
+  world.toggleUi('goals');
+  assert.equal(state.ui.showGoals, false);
+  assert.equal(state.ui.showInventory, true, 'closing goals leaves inventory open');
+  assert.equal(state.ui.largeMap, true, 'closing goals leaves the map open');
 });

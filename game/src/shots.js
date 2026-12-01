@@ -110,7 +110,7 @@ function fallbackState(seed) {
     lightRadius: 240,
     shakeT: 0,
     newBest: false,
-    ui: { minimap: true, muted: false },
+    ui: { minimap: true, muted: false, showGoals: false, showInventory: false, largeMap: false },
   };
 }
 
@@ -136,7 +136,10 @@ function ensureArrays(state) {
   if (typeof state.tools !== 'object' || state.tools === null) {
     state.tools = { hatchet: false, cloak: false, torch: false };
   }
-  if (typeof state.ui !== 'object' || state.ui === null) state.ui = { minimap: true, muted: false };
+  if (typeof state.ui !== 'object' || state.ui === null) state.ui = { minimap: true, muted: false, showGoals: false, showInventory: false, largeMap: false };
+  if (state.ui.showGoals === undefined) state.ui.showGoals = false;
+  if (state.ui.showInventory === undefined) state.ui.showInventory = false;
+  if (state.ui.largeMap === undefined) state.ui.largeMap = false;
 }
 
 function nearestNode(state, kind) {
@@ -258,6 +261,9 @@ export function stageShot(name, world) {
   state.seed = seed;
   state.ui.minimap = true;
   state.ui.muted = false;
+  state.ui.showGoals = false;
+  state.ui.showInventory = false;
+  state.ui.largeMap = false;
   // Wake spot: Wildwood edge by the eastern shore, zoomed out, so the sea,
   // foam and stars are in frame — the island centre shows none.
   state.player.x = ISLAND.cx + 800;

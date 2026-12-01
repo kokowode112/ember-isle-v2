@@ -12,7 +12,7 @@ import { FIELD } from './config.js';
 export const ACTION_CONFIRM = 1; // Space / Enter / menu click
 export const ACTION_PAUSE = 2; // P / Escape
 export const ACTION_MUTE = 4; // N
-export const ACTION_MINIMAP = 8; // M
+export const ACTION_MINIMAP = 8; // M — large-map overlay toggle (Batch 6)
 
 const MOVE_KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1],
