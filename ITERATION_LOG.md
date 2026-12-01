@@ -80,7 +80,31 @@ berries < 4 and fights wolves in any phase.
 - Screenshots were re-encoded at q:v 5 (q:v 3 put 1-start/2-day over the
   256 KiB cap); visual quality still good.
 
-## Round 2 — live-browser interaction + performance (in progress)
-Plan: drive the real game in headless Chrome via CDP — click-to-start,
-click a tree to gather (exercises renderer.screenToWorld end to end),
-hotbar click, pause screen, console-error watch, and render ms/frame.
+## Round 2 — live-browser interaction + performance (done)
+- Drove the real game in headless Chrome via CDP (`/tmp/cdp.mjs`,
+  `/tmp/perf.mjs`, `/tmp/framecost.mjs` — scratch, not committed):
+  click-to-start works (status line changes, HUD appears); clicking the
+  spawn tree gathers Wood × 1, Score 10 (renderer.screenToWorld verified
+  end to end); P pauses (PAUSED overlay) and resumes; zero uncaught
+  exceptions, zero console errors. Wood 1→4 between shots was the
+  driftwood island event (+3 wood, no score) — not a bug.
+- Frame cost (software rendering, headless shell): median ~16 ms,
+  avg ~21 ms, p95 ~57–68 ms, zero longtasks in title and play; blank-page
+  rAF baseline avg 19 ms shows the shell itself paces rAF slower than
+  60 fps, so the numbers are an upper bound — fine on desktop Chrome.
+- Hotbar geometry verified consistent between main.js and render.js
+  (bw 148, gap 8, x0 176, y 662–708, keys Digit1/2/3/4/KeyE/Digit8 in
+  order 1,2,3,4,E,8); first regex matched a different panel's `bw`
+  (line 1887) — false alarm, re-scoped to drawHotbar and confirmed.
+- Win-bot sweep extended to seeds 1–6: WON on all six (165s, 165s, 345s,
+  345s, 345s, 165s); seed 4 befriended a wolf, seeds 4–5 reached 8/8 goals.
+- Forbidden files untouched (main.ts, vendor/makefun-game.ts, LICENSE,
+  .makefun/owner.json — no diff); Solana keypair never touched or read.
+
+### Round 2 verdict
+No further major defect found. Remaining known limits (not defects):
+performance p95 spikes in software rendering only; dawn-summary panel,
+sanity-fray vignette and Deep Isle warning are code- + test-verified but
+not visually staged; hotbar click verified statically + via the live
+world-click path, not by a live successful hotbar build (needs 8 gathers
+to afford, impractical to steer blind in CDP).

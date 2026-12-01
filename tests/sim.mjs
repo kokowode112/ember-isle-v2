@@ -350,7 +350,7 @@ const want = (name) => only.size === 0 || only.has(name);
 if (want('S1')) for (const seed of [1, 2]) scenarioPassive(seed);
 if (want('S2')) for (const seed of [1, 2]) scenarioFireIdle(seed);
 if (want('S3')) scenarioEmber(1);
-if (want('S4')) for (const seed of [1, 2, 3]) scenarioWin(seed);
+if (want('S4')) for (const seed of [1, 2, 3, 4, 5, 6]) scenarioWin(seed);
 if (want('S5')) scenarioDeterminism();
 if (want('S6')) scenarioClicks();
 
