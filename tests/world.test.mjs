@@ -828,6 +828,68 @@ test('the first island event is never hostile', () => {
   }
 });
 
+test('lone-wolf howl toast names both choices: berries (F) or click to strike', () => {
+  // Seed 21 deterministically rolls a howl by its third island event.
+  const world = createWorld(21);
+  const { state } = world;
+  state.nextEventAt = 1;
+  for (let t = 0; t < 400 && state.eventsSeen < 3; t += 0.5) stepSeconds(world, 0.5);
+  assert.equal(state.eventsSeen, 3, 'seed 21 should reach 3 events');
+  const howl = state.toasts.find((t) => t.text.includes('howl'));
+  assert.ok(howl, 'the third event should be a lone-wolf howl');
+  assert.equal(howl.text, 'A lone wolf answers a distant howl… — offer berries (F), or click it to strike.');
+});
+
+test('campfire built with no bench toasts the Bench-then-Hatchet next step; with a bench it stays quiet', () => {
+  const world = createWorld(55);
+  const { state } = world;
+  world.stageGive({ wood: 30, stone: 30 });
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  assert.ok(state.toasts.some((t) => t.text === 'Night is coming — build a Bench (Tab), then craft the Ember Hatchet (1).'),
+    'first campfire should point at Bench + Hatchet');
+
+  const withBench = createWorld(56);
+  withBench.stageGive({ wood: 30, stone: 30 });
+  assert.equal(withBench.tryBuild('bench').result, 'built');
+  withBench.state.toasts.length = 0;
+  assert.equal(withBench.tryBuild('campfire').result, 'built');
+  assert.ok(!withBench.state.toasts.some((t) => /build a Bench/.test(t.text)),
+    'with a bench already up, the campfire must not repeat the Bench toast');
+});
+
+test('P0-3: a Warden fight holds the night wave back until the fight ends', () => {
+  const world = createWorld(77);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.day = 3;
+  world.stageSetTime(79); // just before dusk
+  world.spawnWolf('warden', state.player.x + 600, state.player.y, { mode: 'chase' });
+  state.wardenActive = true; // fight under way
+  stepSeconds(world, 2); // dusk enters
+  assert.equal(state.phase, 'dusk');
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 0,
+    'no wave wolves while the Warden fight runs');
+  assert.equal(state.waveDelayed, true, 'the dusk wave should be held, not lost');
+  assert.ok(!state.banner || !/Night 3/.test(state.banner.text), 'no night banner while the wave is held');
+  // Fight ends (Warden slain or fled): the held wave lands at once.
+  state.wardenActive = false;
+  stepSeconds(world, 0.5);
+  assert.equal(state.waveDelayed, false);
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 5,
+    'night 3 held wave should land 5 wolves once the fight ends');
+  assert.ok(state.banner && state.banner.text.includes('Night 3'), 'the held wave brings its banner');
+});
+
+test('opening toast fires on frame 1: "Click a tree to gather wood"', () => {
+  const world = createWorld(60);
+  const { state } = world;
+  assert.equal(state.toasts.length, 0, 'no toast before the first step');
+  world.step(STEP, IDLE, false);
+  assert.ok(state.toasts.some((t) => t.text === 'Click a tree to gather wood'),
+    'the first step should already show the gather prompt');
+  assert.equal(state.tutToast, true);
+});
+
 test('clicking a distant memory stone is too far; up close it reads', () => {
   const world = createWorld(42);
   const { state } = world;
@@ -1004,6 +1066,21 @@ test('fire keep-away ring shrinks as the Ember starves', () => {
   wolf.y = state.player.y;
   stepSeconds(world, 3);
   assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135, `ring at Ember 20 should be 120, wolf at ${dFire(wolf)}`);
+});
+
+test('P1-1: in the final wave the fire ring is 120 even with a full Ember', () => {
+  const world = createWorld(59);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  state.finalWave = true;
+  state.meters.ember = 80; // full Ember would hold the 240 ring on a normal night
+  const dFire = (w) => Math.hypot(w.x - state.player.x, w.y - state.player.y);
+  const wolf = world.spawnWolf('wolf', state.player.x + 300, state.player.y, { mode: 'chase', wave: true });
+  stepSeconds(world, 3);
+  assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135,
+    `final-wave ring should be 120, wolf at ${dFire(wolf)}`);
 });
 
 test('signal fire built at night brings the final wave at once', () => {
@@ -1752,6 +1829,39 @@ test('night-2 wave: wisps in Wildwood/Deep Isle, bats only in the Deep Isle, nev
   noFire.state.nextEventAt = 1e9;
   const batPlain = noFire.spawnWolf('bat', noFire.state.player.x + 200, noFire.state.player.y, { mode: 'circle' });
   assert.ok(batPlain.circleT >= 4 && batPlain.circleT < 6, `plain interval should be 4-6 s, got ${batPlain.circleT}`);
+});
+
+test('night-1 wave: wolves spawn 520-620px out at the screen edge, banner counts wolves only, no Alpha line, strike toast shows', () => {
+  const world = createWorld(201);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  world.stageSpawnWave(1);
+  const wolves = state.wolves.filter((w) => w.kind === 'wolf');
+  assert.equal(wolves.length, 2);
+  for (const w of wolves) {
+    const d = Math.hypot(w.x - state.player.x, w.y - state.player.y);
+    assert.ok(d >= 520 && d <= 620, `night-1 wolf should spawn 520-620px out, got ${d}`);
+  }
+  assert.ok(state.banner && state.banner.text.startsWith('Night 1 — 2 wolves'),
+    `night-1 banner should read "Night 1 — 2 wolves", got ${state.banner && state.banner.text}`);
+  assert.equal(state.banner.sub, 'Stay by the fire — they fear the light.');
+  assert.ok(!/Alpha/.test(state.banner.sub), 'night 1 has no Alpha: the sub-line must not mention it');
+  assert.ok(state.toasts.some((t) => t.text === 'Wolves! Click one to strike — or stand by the fire.'),
+    'night-1 wave should toast the strike-or-fire choice');
+
+  // Banner count fix: night 2 with a lit campfire brings moths, but the
+  // headline counts wolves only (4 wolves + Alpha = 5), moths after it.
+  const night2 = createWorld(202);
+  night2.state.nextEventAt = 1e9;
+  night2.stagePlace('campfire', night2.state.player.x, night2.state.player.y);
+  night2.stageSpawnWave(2);
+  const moths = night2.state.wolves.filter((w) => w.kind === 'moth').length;
+  assert.ok(moths > 0, 'night-2 wave by a fire should bring moths');
+  assert.ok(night2.state.banner.text.startsWith('Night 2 — 5 wolves'),
+    `banner should count 5 wolves, got ${night2.state.banner.text}`);
+  assert.equal(night2.state.wolves.length, 5 + moths, 'total monsters = 5 wolves + moths');
+  assert.equal(night2.state.banner.sub, 'The fire keeps them back. The Alpha does not care.');
 });
 
 // ---- Batch 3 equipment: Mothwing Cloak + Lure Lamp ----

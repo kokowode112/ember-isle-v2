@@ -245,6 +245,7 @@ export function createWorld(seed) {
       wardenSpawned: false, // the Hollow Warden has appeared at its fixed point
       wardenDefeated: false,
       wardenActive: false, // a Warden fight is under way (boss bar + minimap)
+      waveDelayed: false, // a night wave held back while a Warden fight runs
       compassSpot: null, // {x, y, taken} — the Memory Compass, once all 5 stones are read
       fishing: null, // {x, y, state 'waiting'|'bite', t, biteT} — a cast line, or null
       outcome: null,
@@ -828,10 +829,7 @@ export function createWorld(seed) {
       // ("!") at 200 px without revealing it.
       revealT: 0,
       spotted: false,
-      // Hollow Warden state: dormant at its fixed point until a keeper
-      // comes within 300 px at night; summons wisps at 75/50/25% HP,
-      // sweeps in a 180° arc, and fires a ground fissure line every 10 s.
-      // Below 30% HP it enrages (faster, and a summon tick every 10 s).
+      // Warden: dormant until a keeper comes within 300 px at night; summons/sweeps/fissures; enrages below 30% HP.
       summoned: !!o.summoned, // a wisp summoned by the Warden (cap: 4 alive)
       enraged: false,
       summonStage: 0,
@@ -855,6 +853,10 @@ export function createWorld(seed) {
   }
 
   function spawnWave() {
+    if (state.wardenActive) {
+      state.waveDelayed = true;
+      return;
+    }
     const night = state.day;
     let count = night === 1 ? 2 : Math.min(2 + night, 5);
     const alpha = night >= 2;
@@ -865,7 +867,10 @@ export function createWorld(seed) {
     }
     for (let i = 0; i < count; i += 1) {
       const angle = rng() * Math.PI * 2;
-      const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+      // Night 1 only: spawn 520-620 px out, at the screen edge, so the
+      // 7 s stare is a visible standoff instead of an off-screen ambush.
+      const radius = night === 1 ? 620 - rng() * 100
+        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
       spawnWolf('wolf', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
         { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
     }
@@ -889,7 +894,6 @@ export function createWorld(seed) {
           { mode: 'chase', wave: true });
       }
     }
-    const total = count + (alpha ? 1 : 0) + moths;
     // Night 2+ in the Wildwood or the Deep Isle: Mist Wisps drift in with
     // the wave. Night 1 stays winnable — no wisps before night 2.
     let wisps = 0;
@@ -916,18 +920,23 @@ export function createWorld(seed) {
         }
       }
     }
-    const totalAll = total + wisps + bats;
+    const wolfTotal = count + (alpha ? 1 : 0);
     const mothNote = moths > 0 ? ` + ${moths} moths by the fire` : '';
     const wispNote = wisps > 0 ? ` + ${wisps} wisps` : '';
     const batNote = bats > 0 ? ` + ${bats} nightwings` : '';
     state.banner = {
       text: state.signalBuilt
-        ? `The final wave comes for your light — ${totalAll} wolves${mothNote}${wispNote}${batNote}!`
-        : `Night ${night} — ${totalAll} ${totalAll === 1 ? 'wolf' : 'wolves'}${mothNote}${wispNote}${batNote}`,
-      sub: state.signalBuilt ? 'Hold until dawn with the flame lit.' : 'The fire keeps them back. The Alpha does not care.',
+        ? `The final wave comes for your light — ${wolfTotal} wolves${mothNote}${wispNote}${batNote}!`
+        : `Night ${night} — ${wolfTotal} ${wolfTotal === 1 ? 'wolf' : 'wolves'}${mothNote}${wispNote}${batNote}`,
+      sub: state.signalBuilt ? 'Hold until dawn with the flame lit.'
+        : night === 1 ? 'Stay by the fire — they fear the light.'
+          : 'The fire keeps them back. The Alpha does not care.',
       t: 0,
       dur: 4,
     };
+    if (night === 1 && !state.signalBuilt) {
+      pushToast('Wolves! Click one to strike — or stand by the fire.', 'warn');
+    }
   }
 
   /** Daytime ambient boars: one spawns near the Wildwood edge (1200-1350 px
@@ -983,6 +992,7 @@ export function createWorld(seed) {
 
   /** Fire ring shrinks as the Ember starves: 240 px at Ember >= 50, 160 below 50, 120 below 25. */
   function fireRing() {
+    if (state.finalWave) return 120;
     const e = state.meters.ember;
     return e >= 50 ? WOLF.fireKeepAway : e >= 25 ? 160 : 120;
   }
@@ -1635,11 +1645,8 @@ export function createWorld(seed) {
       if (wolf.sweepTelegraph <= 0) {
         wolf.mode = 'chase';
         wolf.sweepT = W.sweepCooldown;
-        // The arc lands: 180° in front of the Warden, out to 130 px.
-        // A keeper standing on the Warden's own tile (d ~ 0 — the Warden
-        // chases onto the keeper, it has no standoff) is inside the arc
-        // by definition: the old `d > 0.01` guard made the sweep whiff
-        // forever at point-blank, the range a melee keeper fights at.
+        // The arc lands 180° in front out to 130 px — including point-blank (d ~ 0).
+        // The old `d > 0.01` guard made the sweep whiff forever at melee range.
         const d = dist(wolf.x, wolf.y, state.player.x, state.player.y);
         if (d <= W.sweepRange) {
           if (d <= 0.01) { const ev0 = damagePlayer(W.sweepDamage, 'warden'); if (ev0 !== 0) knockPlayer(wolf.x, wolf.y, KNOCKBACK.warden.speed, KNOCKBACK.warden.stagger); return ev0; }
@@ -1690,11 +1697,8 @@ export function createWorld(seed) {
       state.wardenActive = false;
       return 0;
     }
-    // Fire-line first, then the sweep: a due fissure must not queue
-    // behind another sweep, or the 10 s cadence slips whenever the
-    // keeper stays in melee range (playtest round 1).
-    // Fire-line: every 10 s, a 0.8 s red-line telegraph toward where the
-    // keeper stands, then the fissure fires along that locked line.
+    // Fire-line first, then the sweep: a due fissure must not queue behind a sweep.
+    // Fire-line: every 10 s, a 0.8 s red-line telegraph, then the fissure fires.
     wolf.firelineT -= dt;
     if (wolf.firelineT <= 0) {
       wolf.mode = 'fireline';
@@ -2236,6 +2240,9 @@ export function createWorld(seed) {
       events |= completeGoal('campfire');
       events |= completeStarter('campfire');
       pushToast('Campfire lit — wolves keep their distance.', 'info');
+      if (!state.structures.some((s) => s.kind === 'bench')) {
+        pushToast('Night is coming — build a Bench (Tab), then craft the Ember Hatchet (1).', 'info');
+      }
     } else if (kind === 'bench') {
       events |= completeGoal('bench');
       pushToast("Keeper's Bench built — weapons on the hotbar (1-4), more crafts on V / B / G / J / K.", 'info');
@@ -2338,10 +2345,7 @@ export function createWorld(seed) {
     if (!cost || !allowed.includes(kind)) {
       return { result: 'unknown', events: 0 };
     }
-    // Armour is one at a time: owning all four, re-crafting one just
-    // re-equips it free — crafting the Warden's Plate replaces the
-    // Thorn Cloak, the Mothwing Cloak or the Stoneback Plate (and back
-    // again), the four protections never stack.
+    // Armour is one at a time: re-crafting re-equips free; the four protections never stack.
     if ((kind === 'cloak' || kind === 'mothwing' || kind === 'plate' || kind === 'wardplate') && state.tools[kind]) {
       if (state.armour === kind) return { result: 'already', events: 0 };
       setArmour(kind);
@@ -2754,7 +2758,7 @@ export function createWorld(seed) {
     } else if (kind === 'howl') {
       const angle = rng() * Math.PI * 2;
       spawnWolf('wolf', state.player.x + Math.cos(angle) * 500, state.player.y + Math.sin(angle) * 500, { mode: 'wander' });
-      pushToast('A lone wolf answers a distant howl…', 'event');
+      pushToast('A lone wolf answers a distant howl… — offer berries (F), or click it to strike.', 'event');
     } else if (kind === 'emberstorm') {
       state.meters.ember = clamp(state.meters.ember - EVENTS.emberStormEmber, 0, METERS.max);
       pushToast(`An ember storm rattles the lantern! −${EVENTS.emberStormEmber} Ember`, 'warn');
@@ -2799,6 +2803,7 @@ export function createWorld(seed) {
       }
       pushToast('Dawn breaks — the surviving wolves melt back into the trees.', 'info');
       state.finalWave = false;
+      state.waveDelayed = false; // a held wave never survives into daylight
       if (state.nightsSurvived >= 1) completeStarter('night1');
       if (state.rescuePending && !state.outcome) {
         state.outcome = 'won';
@@ -2849,6 +2854,12 @@ export function createWorld(seed) {
       state.phaseT += dt;
     }
 
+    if (!harmless && state.waveDelayed && !state.wardenActive
+      && (state.phase === 'dusk' || state.phase === 'night')) {
+      state.waveDelayed = false;
+      spawnWave();
+    }
+
     if (player.attackT > 0) player.attackT = Math.max(0, player.attackT - dt);
     if (player.gatherT > 0) player.gatherT = Math.max(0, player.gatherT - dt);
     if (player.invulnT > 0) player.invulnT = Math.max(0, player.invulnT - dt);
@@ -2868,10 +2879,10 @@ export function createWorld(seed) {
       state.tooFar.t += dt;
       if (state.tooFar.t > 1.2) state.tooFar = null;
     }
-    // First-minute pointer to the nearest tree.
-    if (!harmless && !state.discoveredGather && !state.tutToast && state.elapsed > 3) {
+    // First-frame pointer to the nearest tree.
+    if (!harmless && !state.discoveredGather && !state.tutToast && state.elapsed > 0) {
       state.tutToast = true;
-      pushToast('Walk close (WASD), then click the tree', 'info');
+      pushToast('Click a tree to gather wood', 'info');
     }
     for (let i = state.toasts.length - 1; i >= 0; i -= 1) {
       state.toasts[i].t += dt;
@@ -3031,10 +3042,7 @@ export function createWorld(seed) {
         spawnBoarAmbient();
       }
 
-      // -- day-2 Wildwood directors: lurkers and spitters, by day only.
-      // Day-spawned ones persist into the night, so the nights still have
-      // them — but the dusk/night wave hours do not stack fresh ambients
-      // on top of the wolf wave. Day 1 is untouched.
+      // Day-2 Wildwood directors (day only; day-spawned persist into night). Day 1 untouched.
       if (state.day >= 2 && state.phase === 'day') {
         if (state.elapsed >= state.nextLurkerAt) {
           state.nextLurkerAt = state.elapsed + 45 + rng() * 25;
@@ -3046,10 +3054,7 @@ export function createWorld(seed) {
         }
       }
 
-      // -- day-3 Deep Isle directors: crabs and mimics, by day only.
-      // They persist into the night, and the Ember Torch is the gate —
-      // without it the Deep Isle drains the Ember 1.5x. Day 1-2 stay
-      // untouched, so night 2 stays winnable.
+      // Day-3 Deep Isle directors (day only; Ember Torch gates the Deep Isle drain). Day 1-2 untouched.
       if (state.day >= 3 && state.phase === 'day') {
         if (state.elapsed >= state.nextCrabAt) {
           state.nextCrabAt = state.elapsed + 50 + rng() * 30;
