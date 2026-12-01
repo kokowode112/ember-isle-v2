@@ -181,3 +181,60 @@ to afford, impractical to steer blind in CDP).
   rework landed as 2956ddd ("Round 4") + 1191a6a (win-bot fix); this round
   was re-verified and re-rendered against HEAD 1191a6a and commits on top
   of it. That Round 4 has no log entry in this file.
+
+## Round 6 — UI/controls/tutorial/audio/story fixes (2026-12-01, on 8bbc556)
+- CRITICAL: (1) dawn summary now has a 6 s lifetime in world.step plus
+  "Press any key to continue" and clears on any key/click; lines now carry
+  nights survived + score + next goal. (2) readStone() opens a centred
+  parchment panel (state.stonePanel, world holds still until Space/click
+  dismisses) instead of a single-line toast; pause screen lists a
+  "Memories n/5" journal of the fragments already read. (3) every
+  non-success action result maps to a toast + dull error blip in main.js
+  (FAIL map + ok() wrapper; need-resources lists the missing amounts,
+  e.g. "Need 5 wood, 5 stone"); new audio.error() blip.
+- MAJOR: (4) too-far clicks mark the target (state.tooFar, 1.2 s pulsing
+  red ring + "Too far" label) and the node under the cursor gets a hover
+  ring (gold in range, red out of range; mouse tracked in input.js).
+  (5) hotbar gains a second row: Cook [C], Feed [Q], Befriend [F] always,
+  plus Hatchet/Cloak/Torch [5/6/7] near a bench, contextually
+  enabled/greyed; main.js hotbarKey mirrors render.js layout.
+  (6) meter labels (Health/Hunger/Stamina/Sanity/Ember) drawn on the bars.
+  (7) goals panel shows all 8 (signal-fire end goal always visible).
+  (8) dead SFX wired: mine (rock) / pick (bush) by gather kind, crackle
+  near a lit fire (2 s throttle), growl at dusk, uiClick on hotbar/menu
+  clicks. (9) tutorial: pulsing ring + arrow on the nearest ungathered
+  tree until first gather; toast at 3 s ("Walk close (WASD), then click
+  the tree") + second step on first gather ("Feed the Ember with Q").
+  (10) persistent speaker icon in the HUD (gold waves / red X) + toast on
+  N toggle. (11) minimap legend is now 2 lines, larger, higher contrast.
+  (12) win screen has Mara's epilogue + "All memories recovered ★" when
+  stoneBlessing.
+- MINOR: (13) H/? help overlay + C/M/N in the hint line; (14) pause screen
+  has the control summary + "P / Space / Esc to resume"; (15) title/end
+  prompts no longer blink; end screens need Space/Enter or the gold
+  "Play again" button (stray clicks no longer restart); (16) hotbar
+  suffixes "Signal ◆n/3" / "Spike trap n/3"; (17) dawn lines incl. nights
+  + score + next goal; (18) ambient pad stops on endGame().
+- Size: net -11 bytes vs 8bbc556 (total game sources 199,110 -> 199,099),
+  funded by comment compression, removing dead PALETTE/FONT exports and
+  dead isoProject, shots.js importing GOALS/STARTER_QUEST/STONE_TEXTS from
+  config.js, and mechanical compression in render.js (ctx, W/H, M aliases,
+  fill()/rect() helpers). Dossier build exit 0, text 163,839 / 163,840
+  (truncation still cuts mid-render.js, as at baseline; the render.js cut
+  now lands at drawOver instead of drawWin).
+- Regression tests added (4): dawn-summary lifetime + lines, stone panel
+  opens/waits/is-not-a-toast, too-far ring state + expiry, gather kind.
+- Verification: node --test 34/34 pass; sim ALL PASSED; node --check on
+  all sources; dossier build exit 0. Screenshots regenerated headless
+  (chrome-headless-shell + ffmpeg q:v 5), 1280x720: 1-start 182,997;
+  2-day 190,496; 3-night 139,575; 4-end 100,187 (all <=256 KiB), all 4
+  visually inspected. Live headless play verified: stone panel open +
+  Space dismiss, pause journal with a read memory, "Need 5 wood, 5 stone"
+  and "Too far — walk closer" toasts, "Muted (N)" toast + red-X speaker,
+  help overlay, Q feed success + goal, too-far ring — zero uncaught
+  exceptions in every probe. One self-inflicted bug caught by the probes:
+  the header-compression pass dropped render.js's `import { COSTS }`
+  (ReferenceError in drawHintBar/drawHotbar); restored and re-verified.
+- Skipped: nothing — all 18 items (critical + major + minor) are in.
+  Full click-to-move (#4 optional) not attempted; hotbar row-2 buttons
+  stay clickable (no drag/move).

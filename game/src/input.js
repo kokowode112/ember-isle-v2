@@ -1,19 +1,15 @@
-// Keyboard and pointer input for Ember Isle. Held keys give a movement vector;
-// one-shot presses (start / pause / actions) are queued and taken once by the loop,
-// so a press between two frames is never lost and never counted twice. Clicks are
+// Keyboard and pointer input. Held keys give a movement vector; one-shot
+// presses (start / pause / actions) are queued and taken once by the loop, so
+// a press between two frames is never lost or counted twice. Clicks are
 // queued in canvas CSS pixels; main.js converts them to world coordinates.
-//
 // ISO PROJECTION (shared contract with render.js — use these exact formulas):
-//   render.js isoProject: screenX = wx - wy, screenY = (wx + wy) / 2, with the
-//   camera centred on the keeper at logical (640, 400) — see render.js
-//   worldToScreen / updateCamera. The renderer smooths its camera (it lags the
-//   keeper by a few frames), so these helpers use a player-centred camera:
-//   clicks land within ~a tile of the true target while moving, exact at rest.
-//   Inverse: wx = (sx + 2*sy) / 2, wy = (2*sy - sx) / 2 (after removing the
-//   camera offset) — render.js isoUnproject.
+//   screenX = wx - wy, screenY = (wx + wy) / 2, camera centred on the keeper
+//   at logical (640, 400). The renderer smooths its camera, so these helpers
+//   use a player-centred camera: clicks land within ~a tile while moving,
+//   exact at rest. Inverse: wx = (sx + 2*sy) / 2, wy = (2*sy - sx) / 2.
 import { FIELD } from './config.js';
 
-export const ACTION_CONFIRM = 1; // Space / Enter / click on a menu screen
+export const ACTION_CONFIRM = 1; // Space / Enter / menu click
 export const ACTION_PAUSE = 2; // P / Escape
 export const ACTION_MUTE = 4; // N
 export const ACTION_MINIMAP = 8; // M
@@ -52,6 +48,7 @@ export function createInput(canvas) {
   let actions = 0;
   let pressed = [];
   let clicks = [];
+  let mouse = { x: -1, y: -1 }; // last pointer pos, canvas CSS px
 
   window.addEventListener('keydown', (event) => {
     if (MOVE_KEYS[event.code]) {
@@ -70,7 +67,7 @@ export function createInput(canvas) {
     } else if (MINIMAP_KEYS.has(event.code)) {
       if (!event.repeat) actions |= ACTION_MINIMAP;
     } else if (!event.repeat) {
-      // Action keys (E, C, Q, F, digits): queued as codes for main.js to map.
+      // Action keys (E, C, Q, F, digits): queued as codes for main.js.
       pressed.push(event.code);
     }
   });
@@ -78,7 +75,7 @@ export function createInput(canvas) {
     if (MOVE_KEYS[event.code]) held.delete(event.code);
     else if (SPRINT_KEYS.has(event.code)) sprint = false;
   });
-  // A key released while the tab is hidden never sends keyup: let go on blur.
+  // A key released while hidden never sends keyup: let go on blur.
   window.addEventListener('blur', () => {
     held.clear();
     sprint = false;
@@ -86,6 +83,10 @@ export function createInput(canvas) {
   canvas.addEventListener('pointerdown', (event) => {
     const rect = canvas.getBoundingClientRect();
     clicks.push({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
   });
 
   return {
@@ -118,6 +119,10 @@ export function createInput(canvas) {
       const taken = clicks;
       clicks = [];
       return taken;
+    },
+    /** Last pointer position, in canvas CSS pixels (-1, -1) before any move. */
+    mouse() {
+      return mouse;
     },
   };
 }

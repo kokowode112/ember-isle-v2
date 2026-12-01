@@ -1,21 +1,15 @@
 // Ember Isle v2 — WebAudio sound synthesis. No audio files: every effect is
 // built from oscillators and filtered noise, so the game stays offline and
-// dependency-free. All calls are safe before any user gesture (the context
-// is created lazily and resumed on the first call) and no-op when audio is
+// dependency-free. Calls are safe before any user gesture (the context is
+// created lazily and resumed on the first call) and no-op when audio is
 // unavailable. Mute is owned by main.js / input.js (N key) via setMuted();
 // this module never binds keys itself.
 //
-// API: createAudio() returns
-//   resume()            unlock/resume the context after a user gesture
-//   play(name)          play a named effect: chop, mine, pick, gather, cook,
-//                       feed, tame, uiClick, goal, event, bite, growl,
-//                       craft, dawn, win, lose, crackle
-//   chop(), mine(), ... direct effect methods (same sounds as play())
-//   setMuted(value)     set mute; toggleMute() flips it; isMuted() reads it;
-//                       `audio.muted` is a getter for main.js
-//   setNight(night)     shift the ambient pad darker at night
-//   startAmbient()      begin the low ambient pad (call once after start)
-//   stopAmbient()       stop the ambient pad
+// API: createAudio() returns resume(), play(name) for the named effects
+// (chop, mine, pick, gather, cook, feed, tame, uiClick, goal, event, bite,
+// growl, craft, dawn, win, lose, crackle, error), the same as direct
+// methods, setMuted()/toggleMute()/isMuted()/`audio.muted`, setNight(),
+// startAmbient() (once, after start) and stopAmbient().
 
 export function createAudio() {
   let ctx = null;
@@ -163,6 +157,11 @@ export function createAudio() {
     uiClick() {
       resume();
       tone({ freq: 700, dur: 0.05, type: 'square', vol: 0.08 });
+    },
+    /** Dull error blip for failed actions. */
+    error() {
+      resume();
+      tone({ freq: 160, freqEnd: 90, dur: 0.16, type: 'square', vol: 0.12 });
     },
     /** Goal complete: bright two-note chime. */
     goal() {

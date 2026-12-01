@@ -1,17 +1,15 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed
-// 1/60 s steps (several in a slow frame, none in a fast one), and the renderer
-// paints what is there. The game moves between five screens: title, play, paused,
-// game over, and victory (SCREEN_WIN when the run ends rescued at dawn).
+// Boot and the one loop: input is read every frame, the world advances in
+// fixed 1/60 s steps, and the renderer paints what is there. Five screens:
+// title, play, paused, game over, victory (SCREEN_WIN: rescued at dawn).
 // Sounds are synthesised with WebAudio — no audio files.
-//
-// ?seed=N fixes the island. ?shot=start|day|night|end (with &seed=N) stages that
-// scene instead of running the loop, paints it twice and sets window.__shotReady.
-import { BEST_KEY, FIELD, STEP } from './config.js';
+// ?seed=N fixes the island. ?shot=start|day|night|end (with &seed=N) stages
+// that scene instead of running the loop, paints it twice, sets __shotReady.
+import { BEST_KEY, COSTS, FIELD, STEP } from './config.js';
 import { createWorld, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
 import { ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot } from './shots.js';
-import { createAudio } from './audio.js'; // WebAudio synth: oscillators + noise, no audio files
+import { createAudio } from './audio.js'; // WebAudio synth, no audio files
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
@@ -28,6 +26,44 @@ const renderer = createRenderer(canvas);
 
 const audio = createAudio();
 
+/** Failure results -> toast text ('need-resources' is filled in from the
+ *  missing list). Anything absent stays silent: no target, cooldown. */
+const FAIL = {
+  'need-resources': '',
+  'need-stones': 'Read 3 memory stones first (◆)',
+  'need-alpha': 'Drive off the Grey Alpha first',
+  'need-bench': "Build a Keeper's Bench first (3)",
+  'need-berries': 'Need berries — pick a bush',
+  'need-fire': 'Need a lit campfire nearby',
+  'need-wood': 'Need wood — chop a tree',
+  'need-hatchet': 'Craft the Ember Hatchet first (5)',
+  'too-far': 'Too far — walk closer',
+  'too-dim': 'Runes are dim — feed the Ember to 50 first',
+  'no-wolf': 'No wolf close by',
+  'max-traps': 'Already 3 traps set',
+  'already': 'Already crafted',
+};
+function fail(result, cost) {
+  if (!Object.hasOwn(FAIL, result)) return;
+  let msg = FAIL[result];
+  if (result === 'need-resources' && cost) {
+    const inv = world.state.inventory;
+    const missing = Object.keys(cost).filter((k) => (inv[k] || 0) < cost[k])
+      .map((k) => `${cost[k] - (inv[k] || 0)} ${k}`);
+    msg = missing.length > 0 ? `Need ${missing.join(', ')}` : 'Not enough resources';
+  }
+  world.toast(msg, 'warn');
+  audio.play('error');
+}
+
+/** Run an action; on success return its sound, else toast + error blip. */
+function ok(call, good, sound, cost) {
+  const r = call();
+  if (r.result === good) return sound;
+  fail(r.result, cost);
+  return '';
+}
+
 function readBest() {
   try {
     return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
@@ -40,7 +76,7 @@ function saveBest(value) {
   try {
     window.localStorage.setItem(BEST_KEY, String(value));
   } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
+    // Storage can be off: the best score then lasts this visit only.
   }
 }
 
@@ -61,11 +97,13 @@ function runGame() {
   let screen = SCREEN_TITLE;
   let best = readBest();
   let newBest = false;
-  let nightNow = false; // last night state told to the ambient pad
+  let nightNow = false; // night state told to the ambient pad
+  let phaseNow = 'day'; // last phase seen, for the dusk growl
+  let crackleT = 0; // seconds until the next fire crackle
   let accumulator = 0;
   let last = performance.now();
 
-  // Screen readers (and anyone watching the page's text) hear the screen changes.
+  // Screen readers hear the screen changes.
   function announce(message) {
     status.textContent = message;
   }
@@ -80,6 +118,7 @@ function runGame() {
   }
 
   function endGame() {
+    audio.stopAmbient();
     screen = world.state.outcome === 'won' ? SCREEN_WIN : SCREEN_OVER;
     if (world.state.score > best) {
       best = world.state.score;
@@ -96,53 +135,83 @@ function runGame() {
   /** Map a one-shot key code to a world action while playing. Returns a sound name or ''. */
   function doKey(code) {
     switch (code) {
-      case 'KeyE': return world.eatBerry().result === 'eaten' ? 'pickup' : '';
-      case 'KeyC': return world.cookMeal().result === 'cooked' ? 'cook' : '';
-      case 'KeyQ': return world.feedEmber().result === 'fed' ? 'feed' : '';
-      case 'KeyF': return world.befriendWolf().result === 'befriended' ? 'friend' : '';
-      case 'Digit1': return world.tryBuild('campfire').result === 'built' ? 'craft' : '';
-      case 'Digit2': return world.tryBuild('shelter').result === 'built' ? 'craft' : '';
-      case 'Digit3': return world.tryBuild('bench').result === 'built' ? 'craft' : '';
-      case 'Digit4': return world.tryBuild('signal').result === 'built' ? 'craft' : '';
-      case 'Digit8': return world.tryBuild('trap').result === 'built' ? 'craft' : '';
-      case 'Digit5': return world.tryCraft('hatchet').result === 'crafted' ? 'craft' : '';
-      case 'Digit6': return world.tryCraft('cloak').result === 'crafted' ? 'craft' : '';
-      case 'Digit7': return world.tryCraft('torch').result === 'crafted' ? 'craft' : '';
+      case 'KeyE': return ok(() => world.eatBerry(), 'eaten', 'pickup');
+      case 'KeyC': return ok(() => world.cookMeal(), 'cooked', 'cook');
+      case 'KeyQ': return ok(() => world.feedEmber(), 'fed', 'feed');
+      case 'KeyF': return ok(() => world.befriendWolf(), 'befriended', 'friend');
+      case 'KeyH': case 'Slash':
+        world.state.ui.help = !world.state.ui.help;
+        return '';
+      case 'Digit1': return ok(() => world.tryBuild('campfire'), 'built', 'craft', COSTS.campfire);
+      case 'Digit2': return ok(() => world.tryBuild('shelter'), 'built', 'craft', COSTS.shelter);
+      case 'Digit3': return ok(() => world.tryBuild('bench'), 'built', 'craft', COSTS.bench);
+      case 'Digit4': return ok(() => world.tryBuild('signal'), 'built', 'craft', COSTS.signal);
+      case 'Digit8': return ok(() => world.tryBuild('trap'), 'built', 'craft', COSTS.trap);
+      case 'Digit5': return ok(() => world.tryCraft('hatchet'), 'crafted', 'craft', COSTS.hatchet);
+      case 'Digit6': return ok(() => world.tryCraft('cloak'), 'crafted', 'craft', COSTS.cloak);
+      case 'Digit7': return ok(() => world.tryCraft('torch'), 'crafted', 'craft', COSTS.torch);
       default: return '';
     }
   }
 
-  /** Hotbar buttons, same layout as render.js drawHotbar: 6 x 148px + 8px
-   *  gaps, centred, y 662..708 in logical coords. Index -> key code. */
-  const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
-  function hotbarKey(x, y) {
-    if (y < 662 || y > 708 || x < 176) return '';
-    const i = Math.floor((x - 176) / 156);
-    if (i < 0 || i > 5 || x - 176 - i * 156 > 148) return '';
-    return HOTBAR_KEYS[i];
-  }
-
-  /** A canvas click (CSS px) -> logical coords -> hotbar button, else the
-   *  world point under the cursor (live camera: exact, not approximated). */
-  function doClick(click) {
+  /** A canvas click (CSS px) -> logical coords (1280x720). */
+  function toLogical(click) {
     const rect = canvas.getBoundingClientRect();
     const scale = Math.min(rect.width / FIELD.width, rect.height / FIELD.height);
-    const offsetX = (rect.width - FIELD.width * scale) / 2;
-    const offsetY = (rect.height - FIELD.height * scale) / 2;
-    const logicalX = (click.x - offsetX) / scale;
-    const logicalY = (click.y - offsetY) / scale;
-    const key = hotbarKey(logicalX, logicalY);
+    return {
+      x: (click.x - (rect.width - FIELD.width * scale) / 2) / scale,
+      y: (click.y - (rect.height - FIELD.height * scale) / 2) / scale,
+    };
+  }
+
+  /** Hotbar buttons, same layout as render.js drawHotbar. Row 1 (y 662..708):
+   *  6 x 148px + 8px gaps from x 176. Row 2 (y 566..612): C/Q/F, plus 5/6/7
+   *  near a bench, 132px + 8px gaps, centred. Index -> key code. */
+  const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
+  const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7'];
+  function nearBench() {
+    const p = world.state.player;
+    for (const s of world.state.structures) {
+      if (s.kind === 'bench' && Math.hypot(s.x - p.x, s.y - p.y) <= 140) return true;
+    }
+    return false;
+  }
+  function hotbarKey(x, y) {
+    if (y >= 662 && y <= 708 && x >= 176) {
+      const i = Math.floor((x - 176) / 156);
+      if (i >= 0 && i < 6 && x - 176 - i * 156 <= 148) return HOTBAR_KEYS[i];
+    }
+    if (y >= 566 && y <= 612) {
+      const n = nearBench() ? 6 : 3;
+      const total = n * 132 + (n - 1) * 8;
+      const x0 = (FIELD.width - total) / 2;
+      if (x >= x0 && x <= x0 + total) {
+        const i = Math.floor((x - x0) / 140);
+        if (i >= 0 && i < n && x - x0 - i * 140 <= 132) return ROW2_KEYS[i];
+      }
+    }
+    return '';
+  }
+
+  /** A click: a hotbar button, else the world point under the cursor
+   *  (live camera: exact, not approximated). */
+  function doClick(click) {
+    const { x, y } = toLogical(click);
+    const key = hotbarKey(x, y);
     if (key) {
       const sound = doKey(key);
+      audio.play('uiClick');
       if (sound) audio.play(sound);
       return;
     }
-    const target = renderer.screenToWorld(logicalX, logicalY);
-    const { result, events } = world.clickAt(target.x, target.y);
-    handleEvents(events);
-    if (result === 'gathered' || result === 'hit') audio.play('chop');
-    else if (result === 'killed' || result === 'killed-alpha') audio.play('goal');
-    else if (result === 'read') audio.play('event');
+    const target = renderer.screenToWorld(x, y);
+    const res = world.clickAt(target.x, target.y);
+    handleEvents(res.events);
+    if (res.result === 'gathered') audio.play(res.kind === 'rock' ? 'mine' : res.kind === 'bush' ? 'pick' : 'chop');
+    else if (res.result === 'hit') audio.play('chop');
+    else if (res.result === 'killed' || res.result === 'killed-alpha') audio.play('goal');
+    else if (res.result === 'read') audio.play('event');
+    else fail(res.result);
   }
 
   function handleEvents(events) {
@@ -158,18 +227,45 @@ function runGame() {
   function handleActions() {
     const actions = input.takeActions();
     const clicks = input.takeClicks();
+    const pressed = input.takePressed();
     if (actions & ACTION_MUTE) {
       audio.setMuted(!audio.muted);
       world.state.ui.muted = audio.muted;
+      world.toast(audio.muted ? 'Muted (N)' : 'Sound on (N)', 'info');
       announce(audio.muted ? 'Muted.' : 'Sound on.');
     }
     if (actions & ACTION_MINIMAP) {
       world.state.ui.minimap = !world.state.ui.minimap;
     }
-    // Menu screens start on Space/Enter or on a canvas click, as promised.
-    if ((actions & ACTION_CONFIRM || clicks.length > 0) && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN)) {
-      startGame();
+    // A stone panel waits for any key/click to dismiss; the world holds still (see frame()).
+    if (world.state.stonePanel) {
+      if (actions || clicks.length > 0 || pressed.length > 0) {
+        world.state.stonePanel = null;
+        audio.play('uiClick');
+      }
       return;
+    }
+    // Menu screens: Space/Enter starts; on end screens only the Play again
+    // button restarts — a stray click does not (same rect as render.js).
+    if (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN) {
+      if (actions & ACTION_CONFIRM) {
+        startGame();
+        return;
+      }
+      if (clicks.length > 0) {
+        if (screen === SCREEN_TITLE) {
+          startGame();
+          return;
+        }
+        for (const c of clicks) {
+          const p = toLogical(c);
+          if (p.x >= 530 && p.x <= 750 && p.y >= 596 && p.y <= 642) {
+            audio.play('uiClick');
+            startGame();
+            return;
+          }
+        }
+      }
     }
     if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
@@ -179,13 +275,20 @@ function runGame() {
       announce('Playing.');
     }
     if (screen === SCREEN_PLAY) {
-      for (const code of input.takePressed()) {
+      // The help overlay swallows its closing key/click.
+      if (world.state.ui.help) {
+        if (actions || pressed.length > 0 || clicks.length > 0) world.state.ui.help = false;
+        return;
+      }
+      // The dawn summary clears on any key/click (or after 6 s in world.js).
+      if (world.state.dawnSummary && (actions || pressed.length > 0 || clicks.length > 0)) {
+        world.state.dawnSummary = null;
+      }
+      for (const code of pressed) {
         const sound = doKey(code);
         if (sound) audio.play(sound);
       }
       for (const click of clicks) doClick(click);
-    } else {
-      input.takePressed();
     }
   }
 
@@ -199,18 +302,42 @@ function runGame() {
     handleEvents(events);
   }
 
+  function nearFire() {
+    const p = world.state.player;
+    for (const s of world.state.structures) {
+      if (s.lit && (s.kind === 'campfire' || s.kind === 'signal')
+        && Math.hypot(s.x - p.x, s.y - p.y) <= 220) return true;
+    }
+    return false;
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const dt = Math.min((now - last) / 1000, MAX_FRAME);
+    accumulator += dt;
     last = now;
     handleActions();
-    // Shift the ambient pad darker when night falls (no-op before start).
+    // Shift the ambient pad darker when night falls.
     if (world.state.isNight !== nightNow) {
       nightNow = world.state.isNight;
       audio.setNight(nightNow);
     }
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
+    if (world.state.phase !== phaseNow) {
+      if (world.state.phase === 'dusk' && screen === SCREEN_PLAY) audio.play('growl');
+      phaseNow = world.state.phase;
+    }
+    // Fire crackle near a lit fire.
+    crackleT -= dt;
+    if (screen === SCREEN_PLAY && crackleT <= 0 && nearFire()) {
+      audio.play('crackle');
+      crackleT = 2;
+    }
+    // Hover position for the renderer's node highlight.
+    world.state.ui.hover = toLogical(input.mouse());
+    // A stone panel or the help overlay holds the world still.
+    const held = world.state.stonePanel || world.state.ui.help;
+    if ((screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
+      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
         step();
         accumulator -= STEP;
       }
@@ -220,7 +347,7 @@ function runGame() {
     renderer.draw(world.state, screen, best);
   }
 
-  // Leaving the tab pauses a running game rather than letting wolves hunt unseen.
+  // Leaving the tab pauses a running game.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;

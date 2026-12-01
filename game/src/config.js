@@ -1,8 +1,6 @@
-// Ember Isle v2 — every tuning number and piece of fixed content in one place.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it to the
-// window. The island itself lives in world ground-plane coordinates (0..2400 on
-// each axis, centre 1200,1200); the camera centres on the keeper and the iso
-// projection in input.js maps ground coords to screen coords.
+// Ember Isle v2 — every tuning number and piece of fixed content in one
+// place. The playfield is a fixed 1280x720 logical area; the island lives
+// in world ground-plane coordinates (0..2400, centre 1200,1200).
 
 /** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
@@ -32,17 +30,17 @@ export const PLAYER = {
   speed: 230,
   sprintSpeed: 350,
   radius: 16,
-  attackRange: 140, // how close the keeper must be to chop / fight a clicked target
-  clickRadius: 70, // how close a click must land to a node / wolf / stone to select it
+  attackRange: 140, // reach for chop / fight
+  clickRadius: 70, // click must land this close to select
   attackDamage: 34,
   hatchetDamage: 46,
   attackCooldown: 0.45,
   gatherCooldown: 0.45,
   gatherStamina: 4,
-  interactRange: 90, // read a stone / befriend range is checked against the keeper
+  interactRange: 90, // stone-read / befriend range
   befriendRange: 130,
-  cookRange: 170, // must be this close to a lit campfire to cook
-  benchRange: 140, // must be this close to a Keeper's Bench to craft
+  cookRange: 170, // cook range to a lit fire
+  benchRange: 140, // craft range to a bench
 };
 
 /** Meter drains / restores, per second unless noted. */
@@ -52,14 +50,14 @@ export const METERS = {
   emberDay: 0.45,
   emberDusk: 0.45,
   emberNight: 0.55,
-  emberDeepMultiplier: 1.5, // Deep Isle without a Torch
+  emberDeepMultiplier: 1.5, // Deep Isle, no Torch
   emberTorchMultiplier: 0.75,
-  feedEmber: 12, // per wood fed with Q
+  feedEmber: 12, // per wood (Q)
   berryHunger: 30,
   mealHunger: 80,
   mealHealth: 12,
   mealSanity: 12,
-  starveHealthDrain: 2, // health lost per second while hunger is 0
+  starveHealthDrain: 2, // per s at hunger 0
   healthRegen: 0.8, // while fed and sane
   shelterRegen: 1.5, // extra while near a shelter
   sprintStamina: 12,
@@ -67,15 +65,15 @@ export const METERS = {
   staminaRegen: 12,
   sanityNight: 0.9,
   sanityDusk: 0.15,
-  sanityDay: 0.2, // sunlight restores a little
+  sanityDay: 0.2, // sunlight restores
   sanityLowEmber: 0.8, // extra drain while Ember < 30
-  sanityWolfNear: 1.0, // extra drain while a wolf is within 300
-  sanityFire: 0.6, // restored while near lit fire (within 200)
-  sanityStone: 15, // restored by reading a memory stone
+  sanityWolfNear: 1.0, // wolf within 300
+  sanityFire: 0.6, // near lit fire (200)
+  sanityStone: 15, // per stone read
   sanityMeal: 12,
   sanityBerry: 2,
-  sanityLow: 40, // below this wolves sense further and hit harder
-  sanityFray: 20, // below this the screen frays purple
+  sanityLow: 40, // wolves sense further, hit harder
+  sanityFray: 20, // screen frays
 };
 
 /** Gather yields. Zone bonus adds to the primary yield (wood / stone / berries). */
@@ -87,10 +85,10 @@ export const GATHER = {
   hatchetBonus: 1,
   zoneBonus: { meadow: 0, wildwood: 0, deep: 1 },
   regrowSeconds: 120,
-  streakWindow: 10, // gather again within this many seconds to keep the streak
-  streakBonusEvery: 3, // every 3rd gather in a row pays +5 score
+  streakWindow: 10, // keep the streak
+  streakBonusEvery: 3, // every 3rd gather pays +5
   streakBonus: 5,
-  discoveryBonus: 5, // first gather / berry / stone / friend / craft each pay this
+  discoveryBonus: 5, // first gather/berry/stone/friend/craft
 };
 
 /** Build and craft costs, in resources. */
@@ -107,9 +105,9 @@ export const COSTS = {
 
 export const BUILD = {
   trapMax: 3,
-  stonesToUnlockSignal: 3, // memory stones that must be read before the signal fire
-  emberToReadStone: 50, // runes only glow bright enough to read at Ember >= 50
-  placeOffset: 48, // structures are placed this far ahead of the keeper, in facing dir
+  stonesToUnlockSignal: 3, // stones to unlock the signal
+  emberToReadStone: 50, // read at Ember >= 50
+  placeOffset: 48, // ahead of the keeper
 };
 
 export const WOLF = {
@@ -121,26 +119,26 @@ export const WOLF = {
   tameSpeed: 250,
   tameDamage: 20,
   tameAttackCooldown: 0.9,
-  tameRange: 320, // a tamed wolf engages hostiles this close
+  tameRange: 320, // tamed wolf engage range
   biteRange: 70,
   biteCooldown: 1.3,
   damageNight1: 8,
   damageNight2: 10,
   alphaDamage: 12,
-  sanityLowBonus: 2, // extra bite damage while the keeper's sanity is < 40
-  cloakReduction: 3, // Thorn Cloak shaves this much off every bite (min 3)
+  sanityLowBonus: 2, // bite bonus at sanity < 40
+  cloakReduction: 3, // cloak shaves per bite (min 3)
   senseMeadow: 460,
-  senseDeep: 700, // wolves sense you from further in the Deep Isle
+  senseDeep: 700, // sense range in Deep Isle
   senseLowSanity: 1.3, // multiplier while sanity < 40
   stareSeconds: 7, // dusk stare before the wave hits
   spawnRadiusMin: 650,
   spawnRadiusMax: 750,
-  fireKeepAway: 240, // ordinary wolves never close within this of a lit fire
+  fireKeepAway: 240, // wolves keep this far from fire
   trapDamage: 30,
   trapTrigger: 30,
   killScore: 10,
   alphaScore: 50,
-  alphaEmber: 20, // driving off the Alpha feeds the Ember
+  alphaEmber: 20, // Alpha feeds the Ember
   lastStandHealth: 20,
   lastStandKnockback: 260,
   lastStandRadius: 350,
@@ -152,7 +150,7 @@ export const EVENTS = {
   firstMax: 15,
   gapMin: 50,
   gapMax: 70,
-  richStockpile: 45, // total resources above this can roll a harsh event
+  richStockpile: 45, // stockpile for harsh events
   harshChance: 0.3,
   driftwoodWood: 3,
   warmWindEmber: 20,
@@ -186,18 +184,3 @@ export const STONE_TEXTS = [
   'The Grey Alpha guards the deep wood. Its pelt keeps the cold — and the dark — away.',
   'If you read this, you are the keeper now. Keep the Ember alive, and it will keep you.',
 ];
-
-/** Colours shared by the HUD / world (render.js owns the pixel art). */
-export const PALETTE = {
-  backdrop: '#0d0f1a',
-  text: '#f2ead8',
-  muted: '#9a94a8',
-  ember: '#ffb347',
-  health: '#e5534b',
-  hunger: '#f2c94c',
-  stamina: '#7ec850',
-  sanity: '#b388ff',
-  panel: '#252b38',
-};
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';

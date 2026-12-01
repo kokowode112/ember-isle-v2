@@ -1,40 +1,17 @@
 // Ember Isle v2 — screenshot staging for ?shot=start|day|night|end&seed=1.
 // Jumps a fresh world into a staged state (deterministic for a fixed seed)
-// via the world's staging helpers (stageSetTime/Give/Place/SpawnWave) or
-// direct mutation; never calls world.step. Shots stage at the eastern
-// shore (Wildwood edge, zoom 0.7) so sea, foam and stars are in frame.
-//   start — dawn cover: campfire + bench built, stocked pack, wolf, stone.
-//   day   — midday, campfire + bench built, stocked inventory, mid-chop.
+// via the world's staging helpers or direct mutation; never calls
+// world.step. Shots stage at the eastern shore (Wildwood edge, zoom 0.7)
+// so sea, foam and stars are in frame.
+//   start — dawn cover: campfire + bench, stocked pack, wolf, stone.
+//   day   — midday, campfire + bench, stocked inventory, mid-chop.
 //   night — night, Ember light pool, wolves at the treeline, Grey Alpha,
 //           campfire ring, a tamed wolf at the keeper's side.
 //   end   — victory at dawn: rescue ship, run summary, NEW BEST.
 import { SCREEN_PLAY, SCREEN_WIN } from './render.js';
+import { DAY_LENGTH, GOALS, STARTER_QUEST, STONE_TEXTS } from './config.js'; // goals/quest/stones shared with the game
 
 const ISLAND = { cx: 1200, cy: 1200, radius: 1150, meadowR: 520, wildwoodR: 950 };
-const DAY_LENGTH = 180;
-
-const GOALS = [
-  { id: 'wood5', label: 'Gather 5 wood' },
-  { id: 'campfire', label: 'Build a campfire' },
-  { id: 'bench', label: "Build a Keeper's Bench" },
-  { id: 'tool', label: 'Craft an Ember tool' },
-  { id: 'feed', label: 'Feed the Ember' },
-  { id: 'stone', label: 'Read a memory stone' },
-  { id: 'signal', label: 'Build the signal fire' },
-  { id: 'alpha', label: 'Drive off the Grey Alpha' },
-];
-const STARTER_QUEST = [
-  { id: 'wood3', label: 'Gather 3 wood' },
-  { id: 'campfire', label: 'Build a campfire' },
-  { id: 'night1', label: 'Survive the first night' },
-];
-const STONE_TEXTS = [
-  'I lit this lantern the night the ship left me. It has never gone out since.',
-  'The wolves are hungry, not cruel. Offer berries, and they will remember you.',
-  'Three lights in a row, and the ships will see you. Build the fire tall.',
-  'The Grey Alpha guards the deep wood. Its pelt keeps the cold — and the dark — away.',
-  'If you read this, you are the keeper now. Keep the Ember alive, and it will keep you.',
-];
 
 function mulberry32(seed) {
   let a = seed | 0;
@@ -281,8 +258,8 @@ export function stageShot(name, world) {
   state.seed = seed;
   state.ui.minimap = true;
   state.ui.muted = false;
-  // Staged wake spot: Wildwood edge by the eastern shore, zoomed out, so
-  // the sea, foam and stars are in frame — the island centre shows none.
+  // Wake spot: Wildwood edge by the eastern shore, zoomed out, so the sea,
+  // foam and stars are in frame — the island centre shows none.
   state.player.x = ISLAND.cx + 800;
   state.player.y = ISLAND.cy;
   state.shotZoom = 0.7;
@@ -298,7 +275,7 @@ export function stageShot(name, world) {
   else if (name === 'night') scene = stageNight(world, state);
   else if (name === 'end') scene = stageEnd(world, state);
   else scene = stageStart(world, state);
-  // Zone label follows the staged spot (scenes may move the keeper).
+  // Zone label follows the staged spot.
   const pr = Math.hypot(state.player.x - ISLAND.cx, state.player.y - ISLAND.cy);
   state.zone = pr < ISLAND.meadowR ? 'meadow' : pr < ISLAND.wildwoodR ? 'wildwood' : 'deep';
   stageExplored(state);
@@ -324,7 +301,7 @@ function stageStart(world, state) {
   state.outcome = null;
   state.outcomeReason = '';
   state.newBest = false;
-  // The cover at its most complete: campfire + bench built, stocked pack,
+  // The cover at its most complete: campfire + bench, stocked pack,
   // a wolf at the treeline and a memory stone in frame.
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
   if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
@@ -464,7 +441,7 @@ function stageNight(world, state) {
     w.wanderY = w.y;
   }
   state.banner = { text: 'Night 2 — 5 wolves', t: 4 };
-  // A tamed wolf friend at the keeper's side (gold collar).
+  // A tamed wolf friend at the keeper's side.
   state.wolves.push({
     id: 900, kind: 'wolf', x: px + 66, y: py + 64, hp: 60, maxHp: 60, mode: 'tamed',
     stareT: 0, wave: false, tamed: true, biteT: 0, attackT: 0, fleeT: 0, aggro: false,

@@ -1005,3 +1005,63 @@ test('signal fire built at night brings the final wave at once', () => {
   assert.ok(state.wolves.length >= 4, `final wave should spawn wolves, got ${state.wolves.length}`);
   assert.ok(state.banner && /final wave/i.test(state.banner.text), 'final-wave banner should show');
 });
+
+test('dawn summary clears after ~6 s (and carries nights + score + next goal)', () => {
+  const world = createWorld(5);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(159); // one second before dawn
+  stepSeconds(world, 2);
+  assert.ok(state.dawnSummary, 'dawn should set a summary');
+  assert.ok(state.dawnSummary.lines.some((l) => /Nights survived: 1/.test(l)), 'lines carry nights survived');
+  assert.ok(state.dawnSummary.lines.some((l) => /Score:/.test(l)), 'lines carry the score');
+  assert.ok(state.dawnSummary.lines.some((l) => /^Next:/.test(l)), 'lines carry the next goal');
+  stepSeconds(world, 4);
+  assert.ok(state.dawnSummary, 'summary still shows at ~5 s');
+  stepSeconds(world, 2);
+  assert.equal(state.dawnSummary, null, 'summary must clear after ~6 s');
+});
+
+test('reading a memory stone opens the stone panel (and it waits, it is not a toast)', () => {
+  const world = createWorld(9);
+  const { state } = world;
+  const stone = state.stones[0];
+  state.player.x = stone.x - 20;
+  state.player.y = stone.y;
+  state.meters.ember = 80;
+  assert.equal(world.tryInteract().result, 'read');
+  assert.ok(state.stonePanel, 'reading a stone must open the stone panel');
+  assert.equal(state.stonePanel.text, stone.text);
+  assert.equal(state.stonePanel.index, stone.index);
+  assert.equal(state.stonesRead, 1);
+  assert.ok(!state.toasts.some((t) => t.text.includes(stone.text)), 'fragment must not be buried in a toast');
+  stepSeconds(world, 3);
+  assert.ok(state.stonePanel, 'panel must wait for dismissal, not time out');
+});
+
+test('a click beyond gather range marks the target too-far (ring state, then expiry)', () => {
+  const world = createWorld(11);
+  const { state } = world;
+  const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > 1200);
+  state.player.x = tree.x - 500;
+  state.player.y = tree.y;
+  const r = world.clickAt(tree.x, tree.y);
+  assert.equal(r.result, 'too-far');
+  assert.ok(state.tooFar, 'a too-far click must mark its target');
+  assert.equal(state.tooFar.x, tree.x);
+  assert.equal(state.tooFar.y, tree.y);
+  stepSeconds(world, 2);
+  assert.equal(state.tooFar, null, 'the too-far ring must expire');
+});
+
+test('gather results name the node kind (rock -> mine, bush -> pick)', () => {
+  const world = createWorld(7);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const rock = state.nodes.find((n) => n.kind === 'rock');
+  state.player.x = rock.x - 20;
+  state.player.y = rock.y;
+  const r = world.tryGatherAt(rock.x, rock.y);
+  assert.equal(r.result, 'gathered');
+  assert.equal(r.kind, 'rock');
+});
