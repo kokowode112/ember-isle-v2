@@ -3249,3 +3249,13 @@ test('fence: cap 6, wolves keep 120px away, the Alpha walks through', () => {
   }
   assert.ok(alphaMinD < 120, `the Alpha should cross the fence line, closest was ${Math.round(alphaMinD)}`);
 });
+
+// ---------------------------------------------------------------- Batch E: tight fog
+
+test('tight fog: standing still for 10s explores exactly one cell', () => {
+  const world = createWorld(51);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  stepSeconds(world, 10);
+  assert.equal(state.explored.size, 1, 'an idle keeper only ever learns their own cell');
+});

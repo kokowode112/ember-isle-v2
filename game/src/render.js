@@ -4252,12 +4252,15 @@ export function createRenderer(canvas) {
     if (row3.some((b) => b.can)) row(row3, 514, 148);
   }
 
-  /** Shared map painter: a circular, north-up, top-down map (Batch 6).
-   *  Small (r 75, top-right) and large (r 230, centred overlay) share it;
-   *  `large` doubles marker sizes and adds zone names. Explored cells
-   *  show darkened zone tints; unexplored cells are covered by overlapping
+  /** Shared map painter: a SQUARE, north-up, top-down map (Batch E).
+   *  The frame is a rounded square; the island itself stays a circle
+   *  inside it, zones and markers drawn as before. Small (r 75,
+   *  top-right) and large (r 230, centred overlay) share it; `large`
+   *  doubles marker sizes and adds zone names. Explored cells show
+   *  darkened zone tints; unexplored cells are covered by overlapping
    *  soft dark discs — no per-cell diamonds, no moiré. Night dims the
-   *  ground; markers stay bright. */
+   *  ground; markers stay bright. Fog is tight (Batch E): only the
+   *  keeper's own neighbourhood shows explored, the rest stays dark. */
   function drawMapInto(state, cx, cy, r, large) {
     const island = islandOf(state);
     const seed = num(state.seed, 1);
@@ -4273,8 +4276,11 @@ export function createRenderer(canvas) {
     const cell = num(state.mapCell, 120);
     const originX = island.cx - island.radius;
     const originY = island.cy - island.radius;
-    for (let gy = -3; gy <= 3; gy += 1) {
-      for (let gx = -3; gx <= 3; gx += 1) {
+    // Tight fog (Batch E): only the 3x3 cells around the keeper read as
+    // explored on this frame — the world-side set (1 cell per step) does
+    // the long-term remembering, this is just the live neighbourhood.
+    for (let gy = -1; gy <= 1; gy += 1) {
+      for (let gx = -1; gx <= 1; gx += 1) {
         const wx = px + gx * cell;
         const wy = py + gy * cell;
         exploredMine.add(`${M.floor((wx - originX) / cell)},${M.floor((wy - originY) / cell)}`);
@@ -4301,9 +4307,27 @@ export function createRenderer(canvas) {
       ctx.arc(p.x, p.y, rad, 0, M.PI * 2);
       ctx.stroke();
     };
+    // Square frame (Batch E): a rounded-rect clip, pixel-style corners
+    // (4 px small, 8 px large). The island stays a circle inside it.
+    const cr = large ? 8 : 4;
+    const framePathAt = (rr) => {
+      const x0 = cx - rr;
+      const y0 = cy - rr;
+      const x1 = cx + rr;
+      const y1 = cy + rr;
+      ctx.beginPath();
+      ctx.moveTo(x0 + cr, y0);
+      ctx.lineTo(x1 - cr, y0);
+      ctx.lineTo(x1, y0 + cr);
+      ctx.lineTo(x1, y1 - cr);
+      ctx.lineTo(x1 - cr, y1);
+      ctx.lineTo(x0 + cr, y1);
+      ctx.lineTo(x0, y1 - cr);
+      ctx.lineTo(x0, y0 + cr);
+      ctx.closePath();
+    };
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, M.PI * 2);
+    framePathAt(r);
     ctx.clip();
     fill('#0d1f33');
     rect(cx - r, cy - r, r * 2, r * 2);
@@ -4359,7 +4383,8 @@ export function createRenderer(canvas) {
     // Round the explored blob: a soft dark falloff around the keeper, so
     // the edge of the explored square reads as fog rather than a cut.
     const pp0 = toMap(px, py);
-    const fogR = 6.5 * cell * s;
+    const fogR = 2.2 * cell * s; // tight falloff (Batch E): the explored
+    // blob hugs the keeper instead of flooding the map
     const fogGrad = ctx.createRadialGradient(pp0.x, pp0.y, fogR * 0.55, pp0.x, pp0.y, fogR);
     fogGrad.addColorStop(0, 'rgba(22, 40, 62, 0)');
     fogGrad.addColorStop(0.75, 'rgba(22, 40, 62, 0)');
@@ -4374,7 +4399,8 @@ export function createRenderer(canvas) {
       fill(`rgba(7, 8, 26, ${dark * 0.55})`);
       rect(cx - r, cy - r, r * 2, r * 2);
     }
-    // Zone rings: thin lines, true circles now that the map is round.
+    // Zone rings: thin lines, true circles — the island is round
+    // even though the frame is square now.
     ctx.strokeStyle = 'rgba(238, 241, 245, 0.28)';
     ctx.lineWidth = large ? 2 : 1.5;
     ctx.beginPath();
@@ -4521,21 +4547,19 @@ export function createRenderer(canvas) {
     ctx.fill();
     ctx.restore();
     ctx.restore();
-    // Chunky 3 px border in the HUD panel style, plus a 1 px bright edge.
+    // Chunky 3 px border in the HUD panel style, plus a 1 px bright edge —
+    // square now, following the frame.
     ctx.strokeStyle = '#0c0f18';
     ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 1, 0, M.PI * 2);
+    framePathAt(r + 1);
     ctx.stroke();
     ctx.strokeStyle = '#57648a';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, M.PI * 2);
+    framePathAt(r);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(200, 162, 74, 0.7)';
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r - 3, 0, M.PI * 2);
+    framePathAt(r - 3);
     ctx.stroke();
     if (large) {
       // Zone names inside the big map: Meadow near the centre, Wildwood
@@ -4557,7 +4581,7 @@ export function createRenderer(canvas) {
     drawMapInto(state, 1198, 89, 75, false);
   }
 
-  /** Large map overlay (M): centred ~460 px circle with zone names and a
+  /** Large map overlay (M): centred 460 px square with zone names and a
    *  legend row. M / Esc closes it; the world keeps running underneath
    *  (this draws no hold on the simulation — see main.js). */
   function drawLargeMap(state) {

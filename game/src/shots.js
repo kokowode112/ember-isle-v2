@@ -230,8 +230,10 @@ function stageExplored(state) {
   const explored = new Set();
   const px = state.player.x;
   const py = state.player.y;
-  for (let gy = -6; gy <= 6; gy += 1) {
-    for (let gx = -6; gx <= 6; gx += 1) {
+  // Tight fog (Batch E): staged shots show a 5x5 explored patch, not a
+  // 13x13 flood — the map keeps its mystery.
+  for (let gy = -2; gy <= 2; gy += 1) {
+    for (let gx = -2; gx <= 2; gx += 1) {
       const wx = px + gx * cell;
       const wy = py + gy * cell;
       explored.add(`${Math.floor((wx - originX) / cell)},${Math.floor((wy - originY) / cell)}`);
