@@ -266,8 +266,13 @@ function makeWinBot() {
       return gatherToward(w, inv.wood < 10 ? 'tree' : 'rock');
     }
     if (!s.tools.hatchet) {
-      if (bench.d < 140 && inv.wood >= 6 && inv.stone >= 4) { w.tryCraft('hatchet'); return { x: 0, y: 0, sprint: false }; }
-      if (bench.d >= 140) return toward(w, bench.s.x, bench.s.y, true);
+      // Gather first, wherever the resources are; only walk to the bench
+      // once the materials are in hand (walking to the bench on every tick
+      // while gathering oscillates around the 140 px craft range).
+      if (inv.wood >= 6 && inv.stone >= 4) {
+        if (bench.d < 140) { w.tryCraft('hatchet'); return { x: 0, y: 0, sprint: false }; }
+        return toward(w, bench.s.x, bench.s.y, true);
+      }
       return gatherToward(w, inv.wood < 6 ? 'tree' : 'rock');
     }
     // Signal: read 3 stones, then build it — but only once the Grey Alpha
