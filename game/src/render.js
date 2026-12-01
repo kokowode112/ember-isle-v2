@@ -1,40 +1,30 @@
-// Ember Isle v2 — 2.5D isometric renderer. Drawing only: the world's state
-// and the current screen in, pixels out. No rules live here, no network, no
-// image files. Every sprite is hand-built pixel art in code — chunky 2-3 px
-// detail, dark outlines, two-tone shading, Terraria-style: textured diamond
-// tiles, layered canopy trees, faceted boulders, glowing Ember light with
-// flicker and falloff, violet ground shadows, warm fire glow, chunky HUD.
+// Ember Isle v2 — 2.5D isometric renderer. Drawing only: world state in,
+// pixels out. No rules, no network, no image files. All sprites are
+// hand-built pixel art in code — 2-3 px detail, dark outlines, two-tone
+// shading, Terraria-style: soft terrain, layered trees, faceted boulders,
+// glowing Ember light, violet shadows, warm fire glow, chunky HUD.
 //
-// ISO PROJECTION (shared contract with input.js — these exact formulas):
-//   screenX = wx - wy,  screenY = (wx + wy) / 2, camera centred on the
-//   keeper at logical (640, 400). Inverse: wx = (sx + 2*sy) / 2,
-//   wy = (2*sy - sx) / 2 (after removing the camera offset). One 32-unit
-//   ground tile draws as a 64x32 diamond. The camera smooths toward the
-//   keeper (lerp, snap on big jumps); screenToWorld below inverts with the
-//   live camera, so clicks land exactly where the frame shows them.
+// ISO (shared contract with input.js): screenX = wx - wy, screenY =
+// (wx + wy) / 2, camera centred on the keeper at logical (640, 400).
+// Inverse: wx = (sx + 2*sy) / 2, wy = (2*sy - sx) / 2 (after removing
+// the camera offset). One 32-unit tile draws as a 64x32 diamond; the
+// camera smooths toward the keeper (lerp, snap on big jumps).
 //
-// STATE CONTRACT (mirrors world.js — do not rename). All reads defensive.
-//   seed, elapsed, day, timeOfDay (0..1 fraction of the day), phase
-//   ('day'|'dusk'|'night'|'dawn'), phaseT, zone ('meadow'|'wildwood'|
-//   'deep'), deepWarning, player {x,y,facing (rad), moving, sprinting,
-//   attackT, gatherT, invulnT}, meters {health,hunger,stamina,sanity,
-//   ember} 0..100, inventory {wood,stone,berries,fibre,pelt}, tools
-//   {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush', x,y,alive,
-//   regrowT}], stones [{index,x,y,text,read}], structures [{kind
-//   'campfire'|'shelter'|'bench'|'signal'|'trap', x,y,lit}], wolves [{id,
-//   kind 'wolf'|'alpha', x,y,hp,maxHp, mode 'stare'|'chase'|'wander'|
-//   'flee'|'tamed', stareT, wave, tamed, biteT, attackT, wanderX, wanderY}],
-//   particles [], floaters [{x,y,text,life,maxLife}] (life counts DOWN),
-//   goals [{id,label,done}] (+10 each), starter [{id,label,done}],
-//   banner {text,sub,t,dur} | null (t counts UP), toasts [{text,kind,t,dur}]
-//   (newest first, t counts UP; kind 'info'|'goal'|'event'|'warn'),
-//   dawnSummary {night,friends,stonesRead,score,nextGoal} | null, score,
-//   nightsSurvived, friends, stonesRead, eventsSeen, woodGathered, shake
-//   (px magnitude, decays in world), lightRadius, sanityFray (sanity < 20),
-//   outcome (null|'won'|'lost'), outcomeReason, runStory, newBest,
-//   ui {minimap, muted}. Island (world coords 0..2400, centre 1200,1200):
-//   defaults centre 1200,1200, edge 1150, Meadow < 520, Wildwood < 950;
-//   state.island {cx,cy,radius,meadowR,wildwoodR} overrides it.
+// STATE CONTRACT (mirrors world.js — do not rename; all reads defensive):
+// seed, elapsed, day, timeOfDay, phase ('day'|'dusk'|'night'|'dawn'),
+// phaseT, zone, deepWarning, player {x,y,facing,moving,sprinting,
+// attackT,gatherT,invulnT}, meters {health,hunger,stamina,sanity,ember}
+// 0..100, inventory {wood,stone,berries,fibre,pelt}, tools
+// {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush',x,y,alive,
+// regrowT}], stones [{index,x,y,text,read}], structures [{kind
+// 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves [{id,
+// kind 'wolf'|'alpha',x,y,hp,maxHp,mode,stareT,wave,tamed,biteT,attackT,
+// wanderX,wanderY}], particles [], floaters [{x,y,text,life,maxLife}]
+// (life counts DOWN), goals/starter [{id,label,done}], banner/toasts,
+// dawnSummary, score, nightsSurvived, friends, stonesRead, eventsSeen,
+// woodGathered, shake, lightRadius, sanityFray, outcome, outcomeReason,
+// runStory, newBest, ui {minimap, muted}. Island: centre 1200,1200,
+// edge 1150, Meadow < 520, Wildwood < 950; state.island overrides it.
 // ---------------------------------------------------------------------------
 
 export const SCREEN_TITLE = 'title';
@@ -231,13 +221,11 @@ export function createRenderer(canvas) {
   let lastNow = 0;
   const fonts = new Map();
   const drawList = [];
-  // Renderer-side state: explored fog cells, wolf hp flash, keeper hit flash.
   const exploredMine = new Set();
   let exploredSeed = -1;
   const wolfFlash = new Map();
   let lastInvuln = 0;
   let keeperFlash = 0;
-  // Ambient particle pool (smoke, embers, leaves, dust): fixed objects, reused.
   const ambient = [];
   for (let i = 0; i < 48; i += 1) {
     ambient.push({ active: false, kind: 'smoke', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, size: 2 });
@@ -352,15 +340,13 @@ export function createRenderer(canvas) {
     return isoUnproject(sx - VIEW.width / 2 + cam.x, sy - 400 + cam.y);
   }
 
-  // -- Ground: dense Terraria checker tiles ------------------------------------
+  // -- Ground: soft continuous terrain, faint patch tints ----------------------
   function drawGround(state, island, seed, dark) {
-    // Sea fills the whole view; the island diamond sits in it.
     const seaGrad = context.createLinearGradient(0, 0, 0, VIEW.height);
     seaGrad.addColorStop(0, dark > 0.5 ? '#0d1f33' : SEA.base);
     seaGrad.addColorStop(1, dark > 0.5 ? '#0a1826' : SEA.deep);
     context.fillStyle = seaGrad;
     context.fillRect(0, 0, VIEW.width, VIEW.height);
-    // Slow sea shimmer: pale dashes drifting with the clock.
     context.fillStyle = dark > 0.5 ? 'rgba(120, 170, 220, 0.05)' : 'rgba(190, 225, 255, 0.08)';
     for (let i = 0; i < 12; i += 1) {
       const wy = ((i * 97 + clock * 12) % 760) - 20;
@@ -369,7 +355,6 @@ export function createRenderer(canvas) {
       context.fillRect(wx + 40, wy + 8, 40, 2);
     }
 
-    // Visible world bounds from the four screen corners (exact, via inverse iso).
     const corners = [
       isoUnproject(-VIEW.width / 2 + cam.x, -VIEW.height / 2 + cam.y),
       isoUnproject(VIEW.width / 2 + cam.x, -VIEW.height / 2 + cam.y),
@@ -404,29 +389,26 @@ export function createRenderer(canvas) {
         if (s.x < -40 || s.x > VIEW.width + 40 || s.y < -40 || s.y > VIEW.height + 40) continue;
         const zone = zoneAt(cx, cy, island);
         const pal = ZONE[zone];
-        const checker = (tx + ty) % 2 === 0;
         const v = hash2(tx, ty, seed);
         const shore = dist > island.radius - TILE * 0.9;
-        // Strong checker: alternating light/base tones, hash picks the dark tone.
-        let base;
-        if (shore) base = SEA.sand;
-        else if (v > 0.88) base = pal.dark;
-        else base = checker ? pal.light : pal.base;
-        diamondPath(s.x, s.y, TILE, TILE / 2);
-        context.fillStyle = base;
+        // One base tone per zone; faint per-tile + 2x2 patch washes only, no grid.
+        // Slightly oversized so antialiased edges overlap: no dark seams.
+        diamondPath(s.x, s.y, TILE + 1, TILE / 2 + 0.5);
+        context.fillStyle = shore ? SEA.sand : pal.base;
         context.fill();
-        // Darker tile edge on the dark checker half: reads as a tile grid.
-        if (!shore && !checker) {
-          context.strokeStyle = pal.edge;
-          context.lineWidth = 1;
-          context.globalAlpha = 0.35;
-          context.stroke();
+        if (!shore) {
+          const p = hash2(tx >> 1, ty >> 1, seed);
+          context.globalAlpha = v > 0.6 ? 0.05 : 0.04;
+          context.fillStyle = v > 0.6 ? pal.light : pal.dark;
+          context.fill();
+          context.globalAlpha = 0.04;
+          context.fillStyle = p > 0.5 ? pal.light : pal.dark;
+          context.fill();
           context.globalAlpha = 1;
         }
         drawTileDecor(s.x, s.y, tx, ty, zone, seed, shore);
       }
     }
-    // Foam lapping the shore: pale dashes just outside the sand rim.
     context.fillStyle = 'rgba(220, 235, 245, 0.35)';
     const foamPhase = Math.floor(clock * 2);
     for (let i = 0; i < 10; i += 1) {
@@ -443,7 +425,6 @@ export function createRenderer(canvas) {
   /** Per-tile pixel detail: speckles, grass blades, flowers, pebbles, mushrooms. */
   function drawTileDecor(sx, sy, tx, ty, zone, seed, shore) {
     if (shore) {
-      // Sand: a couple of pale speckles and a shell fleck.
       const d = hash2(tx * 5 + 1, ty * 7 + 1, seed);
       context.fillStyle = '#b8a06a';
       context.fillRect(sx - 10 + d * 20, sy - 4, 2, 2);
@@ -458,7 +439,6 @@ export function createRenderer(canvas) {
     const d2 = hash2(tx * 7 + 4, ty * 3 + 9, seed);
     const d3 = hash2(tx * 11 + 7, ty * 13 + 5, seed);
     const d4 = hash2(tx * 17 + 3, ty * 19 + 11, seed);
-    // 2-3 speckles on nearly every tile: the pixel-cluster texture.
     if (zone === 'meadow') {
       context.fillStyle = '#8be06e';
       context.fillRect(sx - 14 + d1 * 28, sy - 6 + d2 * 12, 2, 2);
@@ -481,27 +461,31 @@ export function createRenderer(canvas) {
       context.fillStyle = '#3e7a80';
       context.fillRect(sx - 4 + d4 * 12, sy - 2, 2, 2);
     }
-    // Grass blades (1 px) on most grassy tiles.
+    // Soft blotch across the tile: mottled terrain, not a grid cell.
+    if (d4 > 0.55) {
+      context.globalAlpha = 0.10;
+      context.fillStyle = zone === 'deep' ? '#0e2224' : zone === 'wildwood' ? '#265c2e' : '#3f8f31';
+      context.fillRect(sx - 16 + d1 * 20, sy - 6 + d2 * 8, 11, 4);
+      context.globalAlpha = 1;
+    }
     if (zone !== 'deep' && d1 > 0.3) {
       context.fillStyle = zone === 'meadow' ? '#3f8f31' : '#265c2e';
       context.fillRect(sx - 12 + d2 * 24, sy - 8, 1, 4);
       context.fillRect(sx - 8 + d2 * 24, sy - 10, 1, 3);
       if (d3 > 0.5) context.fillRect(sx + 4 + d4 * 12, sy - 8, 1, 3);
+      if (d1 > 0.82) context.fillRect(sx + 31, sy - 2, 1, 4); // tuft on the seam
     }
     if (zone === 'deep' && d1 > 0.45) {
-      // Dark teal reeds.
       context.fillStyle = '#0a1a1c';
       context.fillRect(sx - 12 + d2 * 24, sy - 8, 1, 4);
       context.fillRect(sx - 6 + d3 * 16, sy - 10, 1, 3);
     }
-    // Flowers (meadow), ferns (wildwood), crystals (deep).
     if (zone === 'meadow' && d2 < 0.14) {
       context.fillStyle = d2 < 0.05 ? '#f2e3a0' : d2 < 0.09 ? '#e88bb0' : '#f2f0e4';
       context.fillRect(sx - 10 + d1 * 20, sy - 8 + d3 * 12, 3, 3);
       context.fillStyle = '#3f8f31';
       context.fillRect(sx - 8 + d1 * 20, sy - 2 + d3 * 12, 1, 3);
     } else if (zone === 'wildwood' && d2 < 0.14) {
-      // Orange mushroom.
       const mx = sx - 10 + d1 * 20;
       const my = sy - 6 + d3 * 12;
       context.fillStyle = '#f2f0e4';
@@ -512,7 +496,6 @@ export function createRenderer(canvas) {
       context.fillRect(mx - 1, my + 1, 2, 1);
     } else if (zone === 'deep' && d2 < 0.14) {
       if (d3 < 0.5) {
-        // Glowing mushroom.
         const mx = sx - 10 + d1 * 20;
         const my = sy - 6 + d3 * 12;
         context.fillStyle = '#cfe8d8';
@@ -520,7 +503,6 @@ export function createRenderer(canvas) {
         context.fillStyle = '#7ef0d4';
         context.fillRect(mx - 2, my, 6, 3);
       } else {
-        // Purple crystal shard.
         const mx = sx - 8 + d1 * 16;
         const my = sy - 4 + d3 * 10;
         context.fillStyle = '#68386c';
@@ -534,14 +516,12 @@ export function createRenderer(canvas) {
         context.fillRect(mx + 1, my - 3, 2, 3);
       }
     }
-    // Pebble.
     if (d4 > 0.86) {
       context.fillStyle = 'rgba(20, 20, 30, 0.4)';
       context.fillRect(sx - 4 + d1 * 8, sy + 2, 3, 2);
       context.fillStyle = 'rgba(255, 255, 255, 0.18)';
       context.fillRect(sx - 4 + d1 * 8, sy + 2, 2, 1);
     }
-    // Deep plum shrub fleck.
     if (zone === 'deep' && d4 > 0.78 && d4 <= 0.86) {
       context.fillStyle = '#3e2731';
       context.fillRect(sx - 10 + d1 * 20, sy - 4, 4, 3);
@@ -588,7 +568,6 @@ export function createRenderer(canvas) {
     context.fillStyle = '#3a2412';
     context.fillRect(sx - 2, sy - 22, 2, 8);
     context.fillRect(sx + 1, sy - 16, 2, 6);
-    // Roots.
     context.fillStyle = '#4a2e18';
     context.beginPath();
     context.moveTo(sx - 4, sy - 2);
@@ -639,7 +618,6 @@ export function createRenderer(canvas) {
       context.fillRect(cx + 2, sy - 56, 3, 3);
       return;
     }
-    // Round canopy: layered clusters overlapping the trunk top (no gap).
     const blobs = variant === 2
       ? [[-16, -36, 14], [14, -38, 15], [0, -52, 17], [-8, -28, 13], [10, -28, 12], [0, -40, 15]]
       : [[-14, -38, 16], [14, -40, 16], [0, -54, 18], [-4, -30, 14], [8, -30, 13]];
@@ -651,7 +629,6 @@ export function createRenderer(canvas) {
       context.arc(cx + b[0], sy + b[1], b[2], 0, Math.PI * 2);
       context.fill();
     }
-    // Light top speckles + shadowed underside dots.
     context.fillStyle = greens[2];
     context.fillRect(cx - 14, sy - 62, 4, 3);
     context.fillRect(cx + 4, sy - 66, 4, 3);
@@ -661,7 +638,6 @@ export function createRenderer(canvas) {
     context.fillRect(cx - 18, sy - 30, 3, 3);
     context.fillRect(cx + 12, sy - 28, 3, 3);
     context.fillRect(cx - 6, sy - 26, 3, 2);
-    // A couple of berries / buds on some trees.
     if (hash2(Math.round(sx), Math.round(sy), seed) > 0.6) {
       context.fillStyle = '#d23c4e';
       context.fillRect(cx - 10, sy - 44, 3, 3);
@@ -672,7 +648,6 @@ export function createRenderer(canvas) {
   function drawRock(sx, sy, variant) {
     groundShadow(sx, sy, 17);
     const outline = '#22222e';
-    // Faceted boulder: dark outline, three tones, bright facet, cracks.
     context.fillStyle = outline;
     context.beginPath();
     context.moveTo(sx - 17, sy + 1);
@@ -734,7 +709,6 @@ export function createRenderer(canvas) {
     context.fillStyle = '#5aa864';
     context.fillRect(sx - 6, sy - 18, 3, 3);
     context.fillRect(sx + 4, sy - 20, 3, 3);
-    // Berries with highlight.
     const berries = variant === 1
       ? [[-9, -10], [4, -17], [11, -8]]
       : [[-7, -15], [6, -10], [0, -19], [11, -15]];
@@ -776,7 +750,6 @@ export function createRenderer(canvas) {
     context.lineTo(sx - 2, sy);
     context.closePath();
     context.fill();
-    // Base stones.
     context.fillStyle = '#3a4358';
     context.fillRect(sx - 12, sy - 3, 5, 4);
     context.fillRect(sx + 7, sy - 3, 5, 4);
@@ -846,7 +819,6 @@ export function createRenderer(canvas) {
     context.fillRect(10 * scale, -2, 2, 4);
     context.restore();
     if (!lit) {
-      // Unlit: a few cold embers.
       context.fillStyle = '#4a4a52';
       context.fillRect(sx - 3, sy - 6 * scale, 6, 3);
       return;
@@ -859,7 +831,6 @@ export function createRenderer(canvas) {
     flameShape(sx, sy - 4 * scale, 18 * scale, 8 * scale, flick2);
     context.fillStyle = '#fdf3c8';
     flameShape(sx, sy - 4 * scale, 10 * scale, 4 * scale, flick * 0.5);
-    // Ember dots at the base.
     context.fillStyle = '#ff9a3d';
     context.fillRect(sx - 6 * scale, sy - 6 * scale, 2, 2);
     context.fillRect(sx + 4 * scale, sy - 5 * scale, 2, 2);
@@ -889,12 +860,10 @@ export function createRenderer(canvas) {
     context.lineTo(sx + 16, sy);
     context.closePath();
     context.fill();
-    // Plank seams.
     context.fillStyle = '#3a2412';
     context.fillRect(sx - 11, sy - 14, 2, 14);
     context.fillRect(sx + 1, sy - 19, 2, 19);
     context.fillRect(sx + 11, sy - 11, 2, 11);
-    // Leaf roof with two-tone leaves.
     context.fillStyle = '#265c2e';
     context.beginPath();
     context.moveTo(sx - 25, sy - 1);
@@ -909,7 +878,6 @@ export function createRenderer(canvas) {
     context.fillRect(sx - 12, sy - 20, 4, 3);
     context.fillRect(sx + 2, sy - 26, 4, 3);
     context.fillRect(sx + 8, sy - 14, 3, 3);
-    // Dark entrance.
     context.fillStyle = '#14141e';
     context.beginPath();
     context.moveTo(sx - 10, sy);
@@ -934,12 +902,10 @@ export function createRenderer(canvas) {
     context.fillStyle = '#5a3a22';
     context.fillRect(sx - 10, sy - 12, 20, 1);
     context.fillRect(sx - 4, sy - 10, 14, 1);
-    // Hammer.
     context.fillStyle = '#8b93a3';
     context.fillRect(sx - 12, sy - 23, 7, 4);
     context.fillStyle = '#c8a24a';
     context.fillRect(sx - 10, sy - 19, 2, 5);
-    // Axe head.
     context.fillStyle = '#b8c0cc';
     context.beginPath();
     context.moveTo(sx + 6, sy - 23);
@@ -997,7 +963,6 @@ export function createRenderer(canvas) {
     context.save();
     context.translate(sx, y);
     context.scale(flip, 1);
-    // Feet (walk frames).
     context.fillStyle = '#14141e';
     const f1 = moving ? stepPhase * 3 : 0;
     const f2 = moving ? -stepPhase * 3 : 0;
@@ -1028,7 +993,6 @@ export function createRenderer(canvas) {
     context.lineTo(-2, 0);
     context.closePath();
     context.fill();
-    // Hem dashes + belt + clasp.
     context.fillStyle = '#12262e';
     context.fillRect(-7, -2, 2, 2);
     context.fillRect(1, -2, 2, 2);
@@ -1075,7 +1039,6 @@ export function createRenderer(canvas) {
       context.restore();
     }
     context.restore();
-    // Hit flash wash + invulnerable blink.
     if (flash > 0) {
       context.globalAlpha = flash * 0.6;
       context.fillStyle = '#ffffff';
@@ -1111,7 +1074,6 @@ export function createRenderer(canvas) {
     const furDark = alpha ? '#17121a' : '#4a5060';
     const furLight = alpha ? '#54455e' : '#9aa2b2';
     const outline = alpha ? '#0e0a10' : '#2c2f38';
-    // Tail (raised when chasing).
     context.fillStyle = outline;
     context.beginPath();
     context.moveTo(-14, -16);
@@ -1126,7 +1088,6 @@ export function createRenderer(canvas) {
     context.lineTo(-20, -12);
     context.closePath();
     context.fill();
-    // Legs: alternating trot frames.
     context.fillStyle = outline;
     context.fillRect(-11, -9, 5, 9 + (trot > 0 ? trot : 0));
     context.fillRect(-5, -9, 5, 9 - (trot > 0 ? trot : 0));
@@ -1137,7 +1098,6 @@ export function createRenderer(canvas) {
     context.fillRect(-4, -8, 3, 8 - (trot > 0 ? trot : 0));
     context.fillRect(5, -8, 3, 8 - (trot > 0 ? trot : 0));
     context.fillRect(10, -8, 3, 8 + (trot > 0 ? trot : 0));
-    // Body: dark outline + two-tone fur + pale back.
     context.fillStyle = outline;
     context.beginPath();
     context.ellipse(0, -14, 17, 10, 0, 0, Math.PI * 2);
@@ -1150,7 +1110,6 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.ellipse(2, -17, 10, 5, 0, 0, Math.PI * 2);
     context.fill();
-    // Head + ears + snout, outlined.
     context.fillStyle = outline;
     context.beginPath();
     context.arc(14, -22, 8, 0, Math.PI * 2);
@@ -1201,7 +1160,6 @@ export function createRenderer(canvas) {
       context.fillStyle = alpha ? 'rgba(255, 77, 61, 0.35)' : 'rgba(255, 179, 71, 0.3)';
       context.fillRect(13, -26, 8, 6);
     }
-    // Alpha scar + tamed gold collar with bell.
     if (alpha) {
       context.strokeStyle = '#c8b8d0';
       context.lineWidth = 1;
@@ -1223,11 +1181,9 @@ export function createRenderer(canvas) {
       context.fillRect(8, -17, 2, 2);
     }
     context.restore();
-    // Alpha mark above the head.
     if (alpha) {
       textOutlined('α', sx, sy - 54 * scale, 17, '#e8b4ff', 'center', true);
     }
-    // Hit flash wash.
     if (flash > 0) {
       context.globalAlpha = flash * 0.6;
       context.fillStyle = '#ffffff';
@@ -1236,7 +1192,6 @@ export function createRenderer(canvas) {
       context.fill();
       context.globalAlpha = 1;
     }
-    // Health pips when hurt.
     const hp = num(wolf.hp, -1);
     const maxHp = num(wolf.maxHp, 0);
     if (hp >= 0 && maxHp > 0 && hp < maxHp) {
@@ -1253,7 +1208,6 @@ export function createRenderer(canvas) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
     ambientTimer = 0.12;
-    // Find a free slot.
     let slot = null;
     for (const p of ambient) {
       if (!p.active) { slot = p; break; }
@@ -1284,7 +1238,6 @@ export function createRenderer(canvas) {
       slot.life = slot.maxLife = slot.kind === 'smoke' ? 1.6 : 0.9;
       slot.size = slot.kind === 'smoke' ? 5 : 2;
     } else if (roll < 0.82) {
-      // Drifting leaf near a tree in view.
       slot.active = true;
       slot.kind = 'leaf';
       slot.x = px + (hash2(Math.floor(clock * 8), 11, 3) - 0.5) * 500;
@@ -1296,7 +1249,6 @@ export function createRenderer(canvas) {
       slot.life = slot.maxLife = 2.4;
       slot.size = 3;
     } else {
-      // Dust mote drifting past the keeper.
       slot.active = true;
       slot.kind = 'dust';
       slot.x = px + (hash2(Math.floor(clock * 8), 21, 3) - 0.5) * 260;
@@ -1503,6 +1455,19 @@ export function createRenderer(canvas) {
     if (dark > 0.02) drawLighting(state, island, dark, ember);
     // Warm additive glow around fires and the keeper's lantern.
     drawFireGlow(state, dark, ember);
+    // Drifting fog banks: slow, pale, barely there — night, dusk and dawn.
+    if (dark > 0.3 || (state && state.phase === 'dawn')) {
+      context.globalAlpha = 0.05;
+      context.fillStyle = dark > 0.5 ? '#a8b8d8' : '#f2e3c8';
+      for (let i = 0; i < 3; i += 1) {
+        const fx = ((i * 430 + clock * 9) % 1500) - 110;
+        const fy = 190 + i * 170 + Math.sin(clock * 0.4 + i * 2) * 12;
+        context.beginPath();
+        context.ellipse(fx, fy, 190, 26, 0, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.globalAlpha = 1;
+    }
     // Night sky: stars, moon, fireflies — above the dark so they shine.
     if (dark > 0.25) drawSky(state, island, dark);
     // Sanity fray + bite flash live above the light.
@@ -1511,13 +1476,17 @@ export function createRenderer(canvas) {
       context.fillStyle = `rgba(229, 83, 75, ${keeperFlash * 0.2})`;
       context.fillRect(0, 0, VIEW.width, VIEW.height);
     }
-    // Dusk / dawn warm tint.
+    // Sky tint: warm dusk/dawn gradient from above, cool moonlight at night.
     const phase = state && typeof state.phase === 'string' ? state.phase : null;
-    if (phase === 'dusk' || phase === 'dawn') {
+    if (phase === 'dusk' || phase === 'dawn' || dark > 0.5) {
       const frac = num(state.timeOfDay, 0) > 1
         ? (phase === 'dusk' ? clamp01((num(state.timeOfDay, 0) - 100) / 15) : clamp01(1 - (num(state.timeOfDay, 0) - 165) / 15))
         : 0.5;
-      context.fillStyle = `rgba(232, 120, 60, ${0.10 * (phase === 'dusk' ? frac : 1 - frac)})`;
+      const warm = phase === 'dusk' ? frac : phase === 'dawn' ? 1 - frac : 0;
+      const sg = context.createLinearGradient(0, 0, 0, VIEW.height);
+      sg.addColorStop(0, warm > 0 ? `rgba(232, 120, 60, ${0.16 * warm})` : `rgba(120, 160, 220, ${0.06 * dark})`);
+      sg.addColorStop(1, 'rgba(232, 120, 60, 0)');
+      context.fillStyle = sg;
       context.fillRect(0, 0, VIEW.width, VIEW.height);
     }
     // Off-screen memory-stone pointer ("stone 850m").
@@ -1887,7 +1856,6 @@ export function createRenderer(canvas) {
       const bw = 150;
       context.fillStyle = '#0c0f18';
       context.fillRect(bx, y, bw, 13);
-      // Segmented fill: 5 px segments with 1 px gaps.
       const segs = 24;
       const segW = (bw - 2) / segs;
       for (let i = 0; i < segs; i += 1) {
@@ -1906,7 +1874,6 @@ export function createRenderer(canvas) {
     const goals = arr(state.goals);
     const quest = questOf(state);
     let y = 180;
-    // Goals: remaining ones listed, with the count (v1 style).
     const undone = goals.filter((g) => g && !g.done);
     const doneCount = goals.length - undone.length;
     const shown = Math.min(undone.length, 5);
@@ -1923,7 +1890,6 @@ export function createRenderer(canvas) {
       if (undone.length > 5) text(`+${undone.length - 5} more…`, 44, y + 41 + shown * 19, 12, '#8b93a3', 'left');
     }
     y += gh + 8;
-    // Starter quest: orange panel while any step is open.
     if (quest.length > 0) {
       const qDone = quest.filter((q) => q && q.done).length;
       if (qDone < quest.length) {
@@ -1949,13 +1915,11 @@ export function createRenderer(canvas) {
     const phase = phaseNameOf(state);
     const sun = phase === 'Night' || phase === 'Dawn' ? '☾' : '☀';
     text(`Day ${num(state.day, 1)}   ${sun} ${phase}  ·  ${zoneName}`, VIEW.width / 2, 36, 15, '#eef1f5', 'center', true);
-    // Day progress bar (gold).
     const frac = dayFractionOf(state);
     context.fillStyle = '#0c0f18';
     context.fillRect(x + 16, 46, w - 32, 7);
     context.fillStyle = '#f2c94c';
     context.fillRect(x + 17, 47, (w - 34) * frac, 5);
-    // Deep Isle warning.
     if (state && state.deepWarning === true) {
       const bw = 420;
       const bx = (VIEW.width - bw) / 2;
@@ -2005,7 +1969,6 @@ export function createRenderer(canvas) {
       }
       y += 22;
     }
-    // Tools row.
     const toolDefs = [
       ['hatchet', 'Hatchet', tools.hatchet === true],
       ['cloak', 'Cloak', tools.cloak === true],
@@ -2124,7 +2087,6 @@ export function createRenderer(canvas) {
     const hw = 82;
     const hh = 44;
     const s = hw / island.radius;
-    // Renderer-side fog tracking: cells near the keeper are explored.
     if (seed !== exploredSeed) {
       exploredMine.clear();
       exploredSeed = seed;
@@ -2147,7 +2109,6 @@ export function createRenderer(canvas) {
       y: cy + ((wx + wy) / 4 - (island.cx + island.cy) / 4) * s,
     });
     text('Map [M] — ▲ you • wolf', cx + hw, cy - hh - 8, 11, '#8b93a3', 'right', true);
-    // Diamond frame.
     context.fillStyle = '#0c0f18';
     diamondPath(cx, cy, hw + 5, hh + 5);
     context.fill();
@@ -2183,7 +2144,6 @@ export function createRenderer(canvas) {
         context.fill();
       }
     }
-    // Zone rings (iso ellipses).
     context.strokeStyle = 'rgba(238, 241, 245, 0.28)';
     context.lineWidth = 1;
     const c = toMap(island.cx, island.cy);
@@ -2193,7 +2153,6 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.ellipse(c.x, c.y, island.wildwoodR * s, (island.wildwoodR * s) / 2, 0, 0, Math.PI * 2);
     context.stroke();
-    // POI markers: stones cyan diamonds, fires orange (pulsing), bench brown.
     const pulse = 0.6 + Math.sin(clock * 4) * 0.4;
     const markStone = (x, y, read) => {
       const p = toMap(x, y);
@@ -2222,7 +2181,6 @@ export function createRenderer(canvas) {
         context.fillRect(p.x - 2, p.y - 2, 4, 4);
       }
     }
-    // Wolves at night: red dots.
     if (darknessOf(state) > 0.5) {
       for (const w of arr(state.wolves)) {
         if (!w) continue;
@@ -2231,7 +2189,6 @@ export function createRenderer(canvas) {
         context.fillRect(p.x - 1, p.y - 1, 3, 3);
       }
     }
-    // Player arrow, rotated by facing (iso screen angle).
     const pp = toMap(px, py);
     const facing = facingRadians(player);
     const fdx = Math.cos(facing) - Math.sin(facing);
@@ -2248,7 +2205,6 @@ export function createRenderer(canvas) {
     context.fill();
     context.restore();
     context.restore();
-    // Diamond border.
     context.strokeStyle = '#57648a';
     context.lineWidth = 2;
     diamondPath(cx, cy, hw + 2, hh + 2);
@@ -2260,7 +2216,6 @@ export function createRenderer(canvas) {
     if (!b || !b.text) return;
     const t = num(b.t, 0);
     if (t <= 0) return;
-    // World t counts DOWN from ~4: full alpha, fade out in the last 0.6 s.
     const a = clamp01(t / 0.6);
     const msg = String(b.text);
     const w = Math.min(680, 44 + msg.length * 9.4);
@@ -2322,7 +2277,6 @@ export function createRenderer(canvas) {
       context.closePath();
       context.fill();
     }
-    // Ember sparks above the flame.
     context.fillStyle = '#ffb347';
     context.fillRect(cx - 12, cy - size - 6 + Math.sin(clock * 5) * 2, 2, 2);
     context.fillRect(cx + 8, cy - size - 12 + Math.cos(clock * 6) * 2, 2, 2);
@@ -2330,20 +2284,43 @@ export function createRenderer(canvas) {
 
   function drawTitle(state, best) {
     drawWorld(state);
-    context.fillStyle = 'rgba(8, 10, 20, 0.42)';
+    const tg = context.createLinearGradient(0, 0, 0, VIEW.height);
+    tg.addColorStop(0, 'rgba(10, 12, 28, 0.62)');
+    tg.addColorStop(0.55, 'rgba(10, 12, 28, 0.36)');
+    tg.addColorStop(1, 'rgba(24, 14, 8, 0.55)');
+    context.fillStyle = tg;
     context.fillRect(0, 0, VIEW.width, VIEW.height);
+    // Soft dark band behind the title so it reads over the living world.
+    const tb = context.createLinearGradient(0, 190, 0, 310);
+    tb.addColorStop(0, 'rgba(8, 10, 20, 0)');
+    tb.addColorStop(0.5, 'rgba(8, 10, 20, 0.38)');
+    tb.addColorStop(1, 'rgba(8, 10, 20, 0)');
+    context.fillStyle = tb;
+    context.fillRect(0, 190, VIEW.width, 120);
     const flick = Math.sin(clock * 8) * 0.5 + Math.sin(clock * 19) * 0.5;
+    // Ember halo behind the flame.
+    const hg = context.createRadialGradient(640, 150, 0, 640, 150, 150);
+    hg.addColorStop(0, 'rgba(242, 160, 60, 0.28)');
+    hg.addColorStop(1, 'rgba(242, 160, 60, 0)');
+    context.fillStyle = hg;
+    context.fillRect(490, 0, 300, 300);
     drawPixelFlame(VIEW.width / 2, 190, 64, flick);
-    // Hard-shadow title + gold underline.
+    // Gold-gradient title with hard shadow + double underline.
+    const gg = context.createLinearGradient(0, 216, 0, 272);
+    gg.addColorStop(0, '#fdf3c8');
+    gg.addColorStop(0.6, '#f2c94c');
+    gg.addColorStop(1, '#e8862e');
     context.font = font(62, true);
     context.textAlign = 'center';
     context.textBaseline = 'alphabetic';
     context.fillStyle = '#0c0f18';
     context.fillText('EMBER ISLE', VIEW.width / 2 + 5, 272 + 5);
-    context.fillStyle = '#f2f0e4';
+    context.fillStyle = gg;
     context.fillText('EMBER ISLE', VIEW.width / 2, 272);
     context.fillStyle = '#f2c94c';
     context.fillRect(VIEW.width / 2 - 130, 288, 260, 4);
+    context.fillStyle = 'rgba(242, 201, 76, 0.5)';
+    context.fillRect(VIEW.width / 2 - 90, 296, 180, 2);
     const w = 980;
     const h = 238;
     const x = (VIEW.width - w) / 2;
@@ -2442,12 +2419,22 @@ export function createRenderer(canvas) {
     const sunPulse = 1 + Math.sin(clock * 1.2) * 0.02;
     context.fillStyle = '#fdf3c8';
     context.beginPath();
-    context.arc(VIEW.width / 2, 250, 46 * sunPulse, 0, Math.PI * 2);
+    context.arc(1105, 108, 38 * sunPulse, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = 'rgba(253, 243, 200, 0.25)';
     context.beginPath();
-    context.arc(VIEW.width / 2, 250, 90, 0, Math.PI * 2);
+    context.arc(1105, 108, 78, 0, Math.PI * 2);
     context.fill();
+    // Gulls wheeling by the risen sun.
+    context.strokeStyle = 'rgba(27, 58, 92, 0.8)';
+    context.lineWidth = 2;
+    for (const [gx, gy, gs] of [[980, 70, 7], [1030, 150, 5], [900, 120, 6]]) {
+      const flap = Math.sin(clock * 3 + gx) * 2;
+      context.beginPath();
+      context.moveTo(gx - gs, gy - flap);
+      context.quadraticCurveTo(gx, gy + 3, gx + gs, gy - flap);
+      context.stroke();
+    }
     context.fillStyle = '#1b3a5c';
     context.fillRect(0, 420, VIEW.width, VIEW.height - 420);
     context.fillStyle = 'rgba(190, 225, 255, 0.12)';
@@ -2455,6 +2442,13 @@ export function createRenderer(canvas) {
       const wy = 440 + i * 32;
       const wx = ((i * 211 + clock * 20) % 1280) - 100;
       context.fillRect(wx, wy, 90, 3);
+    }
+    // Sun-path: gold shimmer on the sea under the risen sun.
+    context.fillStyle = 'rgba(253, 210, 110, 0.28)';
+    for (let i = 0; i < 6; i += 1) {
+      const wy = 440 + i * 42;
+      const ww = 60 + i * 26;
+      context.fillRect(1105 - ww / 2 + Math.sin(clock * 1.5 + i * 2) * 8, wy, ww, 3);
     }
     const ship = state && typeof state.ship === 'object' && state.ship !== null ? state.ship : EMPTY_OBJ;
     const prog = clamp01(num(ship.progress, 0.85));
@@ -2504,6 +2498,15 @@ export function createRenderer(canvas) {
     context.closePath();
     context.fill();
     context.restore();
+    context.fillStyle = '#265c2e';
+    context.beginPath();
+    context.moveTo(170, 720);
+    context.lineTo(170, 610);
+    context.lineTo(300, 545);
+    context.lineTo(450, 605);
+    context.lineTo(500, 720);
+    context.closePath();
+    context.fill();
     context.fillStyle = '#193c3e';
     context.beginPath();
     context.moveTo(0, 720);
@@ -2513,7 +2516,6 @@ export function createRenderer(canvas) {
     context.lineTo(320, 720);
     context.closePath();
     context.fill();
-    // Two small pines on the island hill.
     for (const [tx, ty, s] of [[118, 500, 1], [196, 528, 0.8]]) {
       context.fillStyle = '#5a3a22';
       context.fillRect(tx - 2, ty - 10 * s, 4, 10 * s);

@@ -108,3 +108,30 @@ sanity-fray vignette and Deep Isle warning are code- + test-verified but
 not visually staged; hotbar click verified statically + via the live
 world-click path, not by a live successful hotbar build (needs 8 gathers
 to afford, impractical to steer blind in CDP).
+
+## Round 3 — ground softening + artistry pass (2026-12-01 ~23:30 CST)
+- Ground no longer a checkerboard: one base tone per zone, faint per-tile
+  (0.05/0.04) + 2x2 patch (0.04) washes, soft blotches, seam-straddling
+  grass tufts; tile diamonds drawn 1 px oversized so antialiased edges
+  overlap — the dark seam lines are gone (verified at 3x zoom: continuous
+  meadow with speckles/flowers, no diamond lattice). Zone rings still read.
+- Atmosphere: drifting fog banks (night/dusk/dawn), dusk/dawn gradient sky
+  tint + cool moonlight wash at night (was a flat orange tint).
+- Title: gradient veil, ember halo behind the flame, gold-gradient
+  EMBER ISLE, double underline, soft dark band so the title reads over the
+  living world (a tree used to sit behind "ISLE"); first version's flat
+  dark ellipse read as a disc and was replaced by the gradient band.
+- Win screen: sun moved out from behind the summary panel to top-right,
+  gulls, gold sun-path shimmer on the sea, second distant hill for depth.
+- Size-neutral: render.js 103,178 -> 103,157 bytes (-21); art funded by
+  trimming redundant label comments + compressing the header contract.
+- Verification (clean worktree on c779f2a + this render.js only):
+  `node --test tests/world.test.mjs` 24/24 pass; `node --check` OK;
+  dossier build exit 0, text 163,831 / 163,840 bytes; screenshots
+  1280x720: 1-start 147K, 2-day 166K, 3-night 134K, 4-end 95K (all <=256 KiB),
+  zero uncaught exceptions in the headless runs.
+- NOTE: the shared worktree also holds a parallel agent's uncommitted
+  balance rework (game/src/world.js, config.js); at 23:26 CST its
+  in-progress state failed 15/24 world tests, so the shared tree is red
+  through no fault of this round — this round was verified in isolation
+  in a clean worktree and committed with only its own files.
