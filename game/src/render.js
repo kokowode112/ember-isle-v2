@@ -5477,38 +5477,55 @@ export function createRenderer(canvas) {
   /** Boss HP bars: the Hollow Warden while its fight is active, and the
    *  Grey Alpha while it hunts — a wide bar above the hotbar, so the
    *  fight reads even when the boss is off-screen. */
-  function drawBossBar(state) {
+  /** The active bosses (Warden awake, Alpha chasing/staring). */
+  function bossList(state) {
     const bosses = [];
     for (const w of arr(state.wolves)) {
       if (!w) continue;
       if (w.kind === 'warden' && (w.mode || w.state) !== 'dormant') bosses.push({ name: 'Hollow Warden 空洞看守', w, color: '#b678e0' });
       else if (w.kind === 'alpha' && (w.mode === 'chase' || w.mode === 'stare')) bosses.push({ name: 'Grey Alpha 灰阿尔法', w, color: '#e5534b' });
     }
+    return bosses;
+  }
+
+  /** Top of the screen, under the day panel: the name glyphs clear the
+   *  day panel bottom (68), the quest row (72-96) and the deep warning
+   *  (76-106) by shifting down when either is showing. */
+  function bossBarTop(state) {
+    let top = 88;
+    if (starterVisible(state)) top = M.max(top, 116);
+    if (state && state.deepWarning === true) top = M.max(top, 124);
+    return top;
+  }
+
+  /** Boss bars live at the top now, stacked down from bossBarTop —
+   *  clear of the fight, and (two bosses + large map, which spans
+   *  y130-590) side by side, so no bar drops into the map overlay. */
+  function drawBossBar(state) {
+    const bosses = bossList(state);
     if (bosses.length === 0) return;
+    const top = bossBarTop(state);
+    if (state.ui && state.ui.largeMap && bosses.length > 1) {
+      for (let i = 0; i < bosses.length; i += 1) {
+        drawOneBossBar(bosses[i], i === 0 ? (W - 620) / 2 : (W + 20) / 2, top, 300);
+      }
+      return;
+    }
     const w = 420;
     const x = (W - w) / 2;
-    // The large-map overlay spans y 130..590: a bar at y 530 sits inside
-    // it and reads as covered. While the map is open the bars move above
-    // it, just under the day panel (bottom ~60): first bar y 100, the
-    // second 56.
-    const baseY = (state.ui && state.ui.largeMap) ? 100 : 530;
-    for (let i = 0; i < bosses.length; i += 1) {
-      const b = bosses[i];
-      // 44 px apart, not 30: a 24 px panel with its 12 px name drawn
-      // ending at y - 6 needs a gap of 42+, or the lower bar's name
-      // hides behind the upper bar's panel when both bosses are active
-      // (night 3+). 38 px still clipped the glyph tops.
-      const y = baseY - i * 44;
-      const hp = num(b.w.hp, 0);
-      const maxHp = M.max(1, num(b.w.maxHp, 1));
-      panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
-      text(b.name, W / 2, y - 6, 12, '#eef1f5', 'center', true);
-      fill('#0c0f18');
-      rect(x + 10, y + 8, w - 20, 10);
-      fill(b.color);
-      rect(x + 11, y + 9, (w - 22) * clamp01(hp / maxHp), 8);
-      text(`${M.max(0, M.round(hp))} / ${M.round(maxHp)}`, x + w - 12, y + 17, 10, '#eef1f5', 'right', true);
-    }
+    for (let i = 0; i < bosses.length; i += 1) drawOneBossBar(bosses[i], x, top + i * 44, w);
+  }
+
+  function drawOneBossBar(b, x, y, w) {
+    const hp = num(b.w.hp, 0);
+    const maxHp = M.max(1, num(b.w.maxHp, 1));
+    panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
+    text(b.name, x + w / 2, y - 6, 12, '#eef1f5', 'center', true);
+    fill('#0c0f18');
+    rect(x + 10, y + 8, w - 20, 10);
+    fill(b.color);
+    rect(x + 11, y + 9, (w - 22) * clamp01(hp / maxHp), 8);
+    text(`${M.max(0, M.round(hp))} / ${M.round(maxHp)}`, x + w - 12, y + 17, 10, '#eef1f5', 'right', true);
   }
 
   function drawBanner(state) {
@@ -5525,7 +5542,13 @@ export function createRenderer(canvas) {
     const msg = String(b.text);
     const w = M.min(680, 44 + msg.length * 9.4);
     const x = (W - w) / 2;
-    const y = state && state.deepWarning === true ? 152 : 122;
+    let y = state && state.deepWarning === true ? 152 : 122;
+    // Boss bars now live at the top: keep the banner below them.
+    const bosses = bossList(state);
+    if (bosses.length > 0) {
+      const rows = (state.ui && state.ui.largeMap && bosses.length > 1) ? 1 : bosses.length;
+      y = M.max(y, bossBarTop(state) + rows * 44 + 8);
+    }
     ctx.globalAlpha = a;
     fill('#0c0f18');
     rect(x + 3, y + 3, w, 34);
