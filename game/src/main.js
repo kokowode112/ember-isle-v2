@@ -159,6 +159,9 @@ function runGame() {
       case 'Digit0': return ok(() => world.tryCraft('shiv'), 'crafted', 'craft', COSTS.shiv);
       case 'KeyV': return ok(() => world.tryCraft('mothwing'), 'crafted', 'craft', COSTS.mothwing);
       case 'KeyB': return ok(() => world.tryCraft('lamp'), 'crafted', 'craft', COSTS.lamp);
+      case 'KeyG': return ok(() => world.tryCraft('plate'), 'crafted', 'craft', COSTS.plate);
+      case 'KeyJ': return ok(() => world.tryCraft('charm'), 'crafted', 'craft', COSTS.charm);
+      case 'KeyK': return ok(() => world.tryCraft('boots'), 'crafted', 'craft', COSTS.boots);
       case 'KeyT':
         world.state.talentPanel = !world.state.talentPanel;
         return '';
@@ -257,7 +260,7 @@ function runGame() {
       }
       return;
     }
-    // Talent panel (T): 1-7 buys a talent (tier-2 needs its branch's
+    // Talent panel (T): 1-9 buys a talent (tier-2/3 needs its branch's
     // tier-1 first), a click on a row buys it too, T or a click outside
     // closes it; the world holds still.
     if (world.state.talentPanel) {
@@ -266,22 +269,22 @@ function runGame() {
         if (r.result === 'bought') audio.play('goal');
         else fail(r.result);
       };
-      const TALENT_KEYS = ['hardy', 'sharp', 'keen', 'warm', 'keeper', 'swift', 'efficient'];
+      const TALENT_KEYS = ['hardy', 'sharp', 'keen', 'warm', 'keeper', 'swift', 'efficient', 'slayer', 'herbalist'];
       for (const code of pressed) {
-        const ki = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].indexOf(code);
+        const ki = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].indexOf(code);
         if (ki >= 0) buy(TALENT_KEYS[ki]);
         else if (code === 'KeyT') world.state.talentPanel = null;
         else world.state.talentPanel = null; // any other key closes
       }
       for (const c of clicks) {
         const p = toLogical(c);
-        // Same rects as render.js drawTalentPanel: panel 360..920 x 145..575,
-        // rows 241 + 44*i .. 281 + 44*i (Hardy, Sharp, Keen, Warm, Keeper,
-        // Swift, Efficient).
+        // Same rects as render.js drawTalentPanel: panel 360..920 x 90..630,
+        // rows 186 + 44*i .. 226 + 44*i (Hardy, Sharp, Keen, Warm, Keeper,
+        // Swift, Efficient, Slayer, Herbalist).
         if (p.x >= 380 && p.x <= 900) {
           let hit = false;
           for (let i = 0; i < TALENT_KEYS.length; i += 1) {
-            if (p.y >= 241 + 44 * i && p.y <= 281 + 44 * i) { buy(TALENT_KEYS[i]); hit = true; break; }
+            if (p.y >= 186 + 44 * i && p.y <= 226 + 44 * i) { buy(TALENT_KEYS[i]); hit = true; break; }
           }
           if (!hit) world.state.talentPanel = null;
         } else {

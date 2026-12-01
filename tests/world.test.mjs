@@ -1955,3 +1955,300 @@ test('talent G2 Efficient Hands: needs Keen Eye first, then crafting costs -1 pe
   assert.equal(state.inventory.fibre, 0);
   assert.equal(state.inventory.stone, 0);
 });
+
+// ---- Batch 4: Stoneback Crab + Glimmercap Mimic ----
+
+test('crab: frontal attacks deal half damage, the Hatchet deals full, the back is bare', () => {
+  const world = createWorld(201);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10); // day
+  // Crab 100 px east of the keeper: it spawns facing the keeper (west),
+  // so the keeper stands in front of it.
+  const crab = world.spawnWolf('crab', state.player.x + 100, state.player.y, { mode: 'wander' });
+  assert.equal(crab.hp, 160);
+
+  // Bare hands from the front: 34 -> 17 through the shell.
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'hit');
+  assert.equal(crab.hp, 160 - 17);
+  // The Hatchet chops through the shell: full 46 from the front.
+  state.player.attackT = 0;
+  crab.x = state.player.x + 100;
+  crab.y = state.player.y;
+  crab.facing = Math.PI; // still facing the keeper, west
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'hit');
+  assert.equal(crab.hp, 160 - 17 - 46);
+  // Bare hands from behind: full 34, the back is bare.
+  state.player.attackT = 0;
+  state.tools.hatchet = false;
+  state.weapon = 'none';
+  state.player.x = crab.x + 100; // east of the crab: behind it
+  state.player.y = crab.y;
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'hit');
+  assert.equal(crab.hp, 160 - 17 - 46 - 34);
+});
+
+test('crab: at 30% HP it shells for 3s (+10 HP), front-proof, back still hurts, drops shell + crabmeat', () => {
+  const world = createWorld(202);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  const crab = world.spawnWolf('crab', state.player.x + 100, state.player.y, { mode: 'wander' });
+  crab.hp = 50; // just above 30% of 160 (48)
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'hit');
+  assert.equal(crab.mode, 'shell', 'dropping to 30% should retract it into its shell');
+  assert.equal(crab.hp, 4 + 10, 'the shell regains 10 HP');
+  assert.ok(crab.shellT > 2.9 && crab.shellT <= 3, `shell lasts 3 s, now ${crab.shellT}`);
+
+  // Front attack while shelled: the shell turns it away entirely.
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'hit');
+  assert.equal(crab.hp, 14, 'a shelled front is invulnerable');
+  // Back attack while shelled: full damage, and it dies.
+  state.player.attackT = 0;
+  state.player.x = crab.x + 100; // behind it
+  state.player.y = crab.y;
+  assert.equal(world.tryAttackAt(crab.x, crab.y).result, 'killed');
+  assert.equal(state.inventory.shell, 2, 'a crab drops 2 shell plates');
+  assert.equal(state.inventory.crabmeat, 1, 'a crab drops 1 crab meat');
+  assert.equal(state.score, 20);
+
+  // The shell timer: a second crab shells, then comes back out after 3 s.
+  const crab2 = world.spawnWolf('crab', state.player.x + 100, state.player.y, { mode: 'wander' });
+  crab2.hp = 50;
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(crab2.x, crab2.y).result, 'hit');
+  assert.equal(crab2.mode, 'shell');
+  stepSeconds(world, 1);
+  assert.equal(crab2.mode, 'shell', 'still shelled after 1 s');
+  assert.ok(crab2.shellT > 1.9 && crab2.shellT < 2.1, `shell timer should read ~2 s, now ${crab2.shellT}`);
+  stepSeconds(world, 2.1);
+  assert.equal(crab2.mode, 'wander', 'the shell opens again after 3 s');
+});
+
+test('crab: strafes sideways toward the keeper and claws for 11 inside 90px', () => {
+  const world = createWorld(203);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  const crab = world.spawnWolf('crab', state.player.x + 250, state.player.y, { mode: 'wander' });
+  // A straight-line approach would keep y at 1200; a sidestep does not.
+  stepSeconds(world, 1);
+  const dy = Math.abs(crab.y - 1200);
+  const dp = Math.hypot(crab.x - state.player.x, crab.y - state.player.y);
+  assert.ok(dy > 40, `the crab should sidestep, y moved only ${dy}`);
+  assert.ok(dp < 240, `the crab should still close in, now ${dp} px away`);
+  // Claw: 11 inside 90 px. At night sanity stays pinned at 0, so health
+  // regen cannot mask the claw.
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0;
+  state.meters.health = 100;
+  crab.x = state.player.x + 60;
+  crab.y = state.player.y;
+  crab.biteT = 0;
+  stepSeconds(world, 0.5);
+  assert.equal(state.meters.health, 89, 'a claw inside 90 px should land for 11');
+});
+
+test('mimic: disguised as a glowshroom, reveals within 80px, and drops 3 shrooms + 1 fang', () => {
+  const world = createWorld(204);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  const mimic = world.spawnWolf('mimic', state.player.x + 300, state.player.y, { mode: 'disguise' });
+  assert.equal(mimic.mode, 'disguise');
+  stepSeconds(world, 1);
+  assert.equal(mimic.mode, 'disguise', '300 px away it stays a mushroom');
+  assert.equal(state.mimicSpots.length, 0);
+  // Walk within 80 px: the jaws open, and the spot becomes a real mushroom.
+  state.player.x = mimic.x - 70;
+  state.player.y = mimic.y;
+  stepSeconds(world, 0.2);
+  assert.equal(mimic.mode, 'reveal', 'inside 80 px it should reveal itself');
+  assert.equal(state.mimicSpots.length, 1, 'the revealed spot becomes a real mushroom');
+  stepSeconds(world, 0.6);
+  assert.equal(mimic.mode, 'chase', 'after the 0.5 s transformation it pounces');
+  // Kill it: the Hatchet (46) ends a 45 HP mimic in one swing.
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  assert.equal(world.tryAttackAt(mimic.x, mimic.y).result, 'killed');
+  assert.equal(state.inventory.shroom, 3, 'a mimic drops 3 glowshrooms');
+  assert.equal(state.inventory.fang, 1, 'a mimic drops 1 mimic fang');
+  assert.equal(state.score, 20);
+  // The shroom's use path: it feeds the Ember +8 (Q, when out of wood).
+  state.meters.ember = 50;
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 58);
+  assert.equal(state.inventory.shroom, 2);
+});
+
+test("mimic: the Hunter's Charm spots it ('!') at 200px, and the Deep Isle holds at most 2", () => {
+  const world = createWorld(205);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  world.tryBuild('bench');
+  world.stageGive({ fang: 1, fibre: 2 });
+  assert.equal(world.tryCraft('charm').result, 'crafted');
+  assert.deepEqual(state.accessories, ['charm']);
+  // A disguised mimic 150 px away is spotted but stays disguised.
+  const mimic = world.spawnWolf('mimic', state.player.x + 150, state.player.y, { mode: 'disguise' });
+  stepSeconds(world, 0.2);
+  assert.equal(mimic.spotted, true, 'the charm should break the disguise at 200 px');
+  assert.equal(mimic.mode, 'disguise', 'spotted is not revealed — it still sits there');
+  // Cap: the day-3 director spawns at most 2 mimics in the Deep Isle.
+  state.day = 3;
+  world.stageSetTime(40);
+  state.elapsed = 400;
+  state.nextMimicAt = 400;
+  state.nextCrabAt = 1e9; // keep crabs out of this count
+  stepSeconds(world, 60);
+  const mimics = state.wolves.filter((w) => w.kind === 'mimic');
+  assert.ok(mimics.length <= 2, `at most 2 mimics, got ${mimics.length}`);
+  assert.ok(mimics.length >= 1, 'the day-3 director should have spawned a mimic');
+});
+
+// ---- Batch 4 equipment: Stoneback Plate + Hunter's Charm + Boarhide Boots ----
+
+test('stoneback plate: bench-crafted, replaces the Thorn Cloak, re-crafting re-equips it free', () => {
+  const world = createWorld(206);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ fibre: 6, stone: 2, pelt: 1 });
+  assert.equal(world.tryCraft('cloak').result, 'crafted');
+  assert.equal(state.armour, 'cloak');
+  world.stageGive({ shell: 3, fibre: 2 });
+  assert.equal(world.tryCraft('plate').result, 'crafted');
+  assert.equal(state.tools.plate, true);
+  assert.equal(state.armour, 'plate');
+  assert.equal(state.inventory.shell, 0);
+  const fibreBefore = state.inventory.fibre;
+  assert.equal(world.tryCraft('cloak').result, 'equipped');
+  assert.equal(state.armour, 'cloak');
+  assert.equal(world.tryCraft('plate').result, 'equipped');
+  assert.equal(state.armour, 'plate');
+  assert.equal(world.tryCraft('plate').result, 'already');
+  assert.equal(state.inventory.fibre, fibreBefore);
+});
+
+test('stoneback plate: hits land 2 lighter and walking is 10 slower', () => {
+  const world = createWorld(207);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.tools.plate = true;
+  state.armour = 'plate';
+  // Walk speed: 230 - 10 = 220.
+  const x0 = state.player.x;
+  stepSeconds(world, 1, { x: 1, y: 0, sprint: false });
+  assert.ok(Math.abs(state.player.x - x0 - 220) < 2, `plate walk speed should be 220/s, moved ${state.player.x - x0}`);
+  // Claw: 11 -> 9 through the plate. At night sanity stays pinned at 0,
+  // so health regen cannot mask the claw.
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0;
+  state.meters.health = 100;
+  const crab = world.spawnWolf('crab', state.player.x + 60, state.player.y, { mode: 'wander' });
+  crab.biteT = 0;
+  stepSeconds(world, 0.5);
+  assert.equal(state.meters.health, 91, 'an 11 claw should land as 9 through the plate');
+});
+
+test("hunter's charm: bench-crafted, and a third accessory puts the oldest away (two fit)", () => {
+  const world = createWorld(208);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ glowdust: 5, wood: 2, stone: 2 });
+  assert.equal(world.tryCraft('lamp').result, 'crafted');
+  assert.deepEqual(state.accessories, ['lamp']);
+  world.stageGive({ fang: 1, fibre: 2 });
+  assert.equal(world.tryCraft('charm').result, 'crafted');
+  assert.deepEqual(state.accessories, ['lamp', 'charm']);
+  assert.equal(world.tryCraft('charm').result, 'already');
+  // A third accessory — the boots — seats itself and puts the lamp away.
+  world.stageGive({ meat: 2, fibre: 3 });
+  assert.equal(world.tryCraft('boots').result, 'crafted');
+  assert.deepEqual(state.accessories, ['charm', 'boots']);
+  assert.equal(state.tools.lamp, true, 'the lamp stays owned, just unworn');
+  assert.ok(state.toasts.some((t) => /put away/.test(t.text)), 'seating a third accessory should say so');
+  // Re-seating the owned lamp is free and puts the charm away.
+  assert.equal(world.tryCraft('lamp').result, 'equipped');
+  assert.deepEqual(state.accessories, ['boots', 'lamp']);
+});
+
+test('boarhide boots: bench-crafted, +25 walk speed, boar windup stretches 0.3s', () => {
+  const world = createWorld(209);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ meat: 2, fibre: 3 });
+  assert.equal(world.tryCraft('boots').result, 'crafted');
+  assert.deepEqual(state.accessories, ['boots']);
+  // Walk speed: 230 + 25 = 255.
+  const x0 = state.player.x;
+  stepSeconds(world, 1, { x: 1, y: 0, sprint: false });
+  assert.ok(Math.abs(state.player.x - x0 - 255) < 2, `boots walk speed should be 255/s, moved ${state.player.x - x0}`);
+  // Boar windup: 0.8 s becomes 1.1 s with the boots on.
+  const boar = world.spawnWolf('boar', state.player.x - 200, state.player.y, { mode: 'wander' });
+  stepSeconds(world, 0.2);
+  assert.equal(boar.mode, 'windup');
+  assert.ok(boar.windupT > 0.85 && boar.windupT <= 1.1, `windup should start at 1.1 s, now ${boar.windupT}`);
+});
+
+// ---- Batch 4 talents: tier 3 (C3/G3) ----
+
+test('talent C3 Beast Slayer: needs Sharp Edge first, then +25% damage vs wolves, boars and crabs', () => {
+  const world = createWorld(210);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('slayer').result, 'need-tier1');
+  assert.equal(world.buyTalent('sharp').result, 'bought');
+  assert.equal(world.buyTalent('slayer').result, 'bought');
+  assert.equal(state.talentPoints, 0);
+  // Wolf: 34 + 8 = 42, x1.25 = 52.5 -> 53.
+  const wolf = world.spawnWolf('wolf', state.player.x + 100, state.player.y, { mode: 'wander' });
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'hit');
+  assert.equal(wolf.hp, 60 - 53);
+  // A lurker is no beast: the same swing lands the plain 42.
+  state.player.attackT = 0;
+  const lurker = world.spawnWolf('lurker', state.player.x + 100, state.player.y, { mode: 'burrowed' });
+  assert.equal(world.tryAttackAt(lurker.x, lurker.y).result, 'hit');
+  assert.equal(lurker.hp, 50 - 42);
+});
+
+test('talent G3 Herbalist: needs Keen Eye first, then cooked meals pay +20%', () => {
+  const world = createWorld(211);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('herbalist').result, 'need-tier1');
+  assert.equal(world.buyTalent('keen').result, 'bought');
+  assert.equal(world.buyTalent('herbalist').result, 'bought');
+  world.stagePlace('campfire', state.player.x + 100, state.player.y);
+  state.inventory.berries = 2;
+  state.meters.hunger = 0;
+  state.meters.health = 50;
+  state.meters.sanity = 50;
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.meters.hunger, 96, '80 hunger x1.2');
+  assert.equal(state.meters.health, 64, '12 health x1.2 -> 14');
+  assert.equal(state.meters.sanity, 64, '12 sanity x1.2 -> 14');
+  // Crab meat too: 100 hunger x1.2 clamps at 100, 8 health x1.2 -> 10.
+  state.inventory.crabmeat = 1;
+  state.meters.hunger = 0;
+  state.meters.health = 50;
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.meters.hunger, 100, 'crab meat 100 x1.2 clamps at 100');
+  assert.equal(state.meters.health, 60, '8 health x1.2 -> 10');
+});

@@ -59,6 +59,9 @@ export const METERS = {
   mealSanity: 12,
   meatHunger: 100, // cooked boar meat (C by the fire)
   meatHealth: 8,
+  crabmeatHunger: 100, // cooked crab meat (C by the fire) — same as boar meat
+  crabmeatHealth: 8,
+  shroomEmber: 8, // per glowshroom fed to the Ember (Q, when out of wood, glowdust and wisp-light)
   glowdustEmber: 6, // per glowdust fed to the Ember (Q, when out of wood)
   wispEmber: 15, // per wisp-light fed to the Ember (Q, when out of wood and glowdust)
   starveHealthDrain: 2, // per s at hunger 0
@@ -110,6 +113,11 @@ export const COSTS = {
   /** Batch 3: Mothwing Cloak (armour) + Lure Lamp (accessory). */
   mothwing: { glowdust: 6, fibre: 4 },
   lamp: { glowdust: 5, wood: 2, stone: 2 },
+  /** Batch 4: Stoneback Plate (armour) + Hunter's Charm + Boarhide Boots
+   *  (accessories — only two of the three fit at once). */
+  plate: { shell: 3, fibre: 2 },
+  charm: { fang: 1, fibre: 2 },
+  boots: { meat: 2, fibre: 3 },
 };
 
 export const BUILD = {
@@ -224,6 +232,37 @@ export const MONSTERS = {
     wing: 1, // drops 1 bat wing
     killScore: 5,
   },
+  /** Batch 4 monsters: Stoneback Crab + Glimmercap Mimic (Deep Isle,
+   *  all day, from day 3 — the Ember Torch is the natural gate). */
+  crab: {
+    hp: 160,
+    clawDamage: 11, // claw attack
+    clawRange: 90, // claw attack range
+    speed: 80, // slow sidestep
+    senseRange: 300, // closes in (in arcs) inside this range
+    shellAt: 0.3, // retracts into its shell at 30% HP
+    shellSeconds: 3, // shelled for 3 s: invulnerable from the front, +10 HP
+    shellHeal: 10,
+    spawnRingMin: 960, // Deep Isle ring, from the island centre
+    spawnRingMax: 1100,
+    cap: 3,
+    shell: 2, // drops 2 shell plates
+    crabmeat: 1, // drops 1 crab meat
+    killScore: 20,
+  },
+  mimic: {
+    hp: 45,
+    pounceDamage: 12,
+    speed: 200, // fast once revealed
+    revealRange: 80, // a keeper this close sees the jaws open
+    revealSeconds: 0.5, // transformation moment before it pounces
+    spawnRingMin: 960, // Deep Isle ring, from the island centre
+    spawnRingMax: 1100,
+    cap: 2, // at most 2 in the Deep Isle at a time
+    shroom: 3, // drops 3 glowshrooms
+    fang: 1, // drops 1 mimic fang
+    killScore: 20,
+  },
 };
 
 /** Batch 2 weapons: the Ember Hatchet stays the default melee weapon;
@@ -250,13 +289,23 @@ export const WEAPONS = {
  *  Ember light pool and keeps moths and wisps off the keeper. */
 export const ARMOUR = {
   mothwing: { sanityMult: 0.5, nightVision: 1.1 },
+  /** Batch 4: Stoneback Plate — damage taken -2, immune to charge
+   *  knockback and stun, move speed -10. */
+  plate: { reduction: 2, speedPenalty: 10 },
 };
 export const LAMP = { lightMult: 1.4 };
 
-/** Talent tree: tier 1 in Batch 2, tier 2 in Batch 3 (each tier-2 talent
- *  needs its branch's tier-1 first; the 2-point tier-4 talents S4/C4/G4
- *  come in a later batch). Points: +1 per goal (8), +1 per memory stone
- *  read (5), +1 per boss kill (2) = 15 max. */
+/** Batch 4 accessories: the Hunter's Charm breaks a mimic's disguise at
+ *  200 px (a "!" gives it away) and adds +10% crit (x2 damage); the
+ *  Boarhide Boots add +25 move speed and +0.3 s to charge-type
+ *  telegraphs (boar windup, bat swoop). Only two accessories fit. */
+export const CHARM = { revealRange: 200, critChance: 0.1, critMult: 2 };
+export const BOOTS = { speed: 25, telegraphBonus: 0.3 };
+
+/** Talent tree: tier 1 in Batch 2, tier 2 in Batch 3, tier 3 in Batch 4
+ *  (each tier-2/3 talent needs its branch's tier-1 first; the 2-point
+ *  tier-4 talents S4/C4/G4 come in a later batch). Points: +1 per goal
+ *  (8), +1 per memory stone read (5), +1 per boss kill (2) = 15 max. */
 export const TALENTS = {
   hardy: { id: 'hardy', branch: 'survival', name: 'Hardy 体魄', cost: 1, maxHp: 20 },
   sharp: { id: 'sharp', branch: 'combat', name: 'Sharp Edge 利刃', cost: 1, attack: 8 },
@@ -265,6 +314,8 @@ export const TALENTS = {
   keeper: { id: 'keeper', branch: 'survival', name: "Keeper's Light 守灯人", cost: 1, tier: 2, needs: 'hardy', emberMult: 0.8 },
   swift: { id: 'swift', branch: 'combat', name: 'Swift Hands 快手', cost: 1, tier: 2, needs: 'sharp', attackMult: 0.8 },
   efficient: { id: 'efficient', branch: 'gather', name: 'Efficient Hands 巧手', cost: 1, tier: 2, needs: 'keen' },
+  slayer: { id: 'slayer', branch: 'combat', name: 'Beast Slayer 猎兽者', cost: 1, tier: 3, needs: 'sharp', beastMult: 1.25 },
+  herbalist: { id: 'herbalist', branch: 'gather', name: 'Herbalist 草药学', cost: 1, tier: 3, needs: 'keen', mealMult: 1.2 },
 };
 
 export const WOLF = {

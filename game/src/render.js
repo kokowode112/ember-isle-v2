@@ -114,6 +114,10 @@ function invOf(state) {
     spores: num(inv.spores, 0),
     wisp: num(inv.wisp, 0),
     wing: num(inv.wing, 0),
+    shell: num(inv.shell, 0),
+    crabmeat: num(inv.crabmeat, 0),
+    shroom: num(inv.shroom, 0),
+    fang: num(inv.fang, 0),
   };
 }
 
@@ -1977,6 +1981,319 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** A glowshroom node: a teal-capped mushroom with glowing green spots
+   *  and a soft light halo — the harvestable look a Glimmercap Mimic
+   *  wears while disguised, and what its spot becomes once revealed. */
+  function drawGlowshroom(sx, sy) {
+    const pulse = 0.55 + M.abs(M.sin(clock * 2.2 + sx * 0.05)) * 0.45;
+    ctx.globalAlpha = 0.22 * pulse;
+    fill('#8be06e');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - 12, 22, 12, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    groundShadow(sx, sy, 10);
+    // Stem: pale, slightly bent.
+    fill('#e8e0c8');
+    rect(sx - 3, sy - 14, 6, 14);
+    fill('#c8b8a0');
+    rect(sx + 1, sy - 14, 2, 14);
+    // Cap: deep teal dome, darker rim, glowing green spots.
+    fill('#1e4a3e');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - 14, 15, 9, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#3a7a6a');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy - 16, 13, 7, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.6 + pulse * 0.4;
+    fill('#8be06e');
+    rect(sx - 9, sy - 19, 2, 2);
+    rect(sx - 1, sy - 22, 2, 2);
+    rect(sx + 6, sy - 18, 2, 2);
+    rect(sx + 2, sy - 15, 2, 2);
+    ctx.globalAlpha = 1;
+    // A second, smaller cap behind it — a cluster, not a lone stalk.
+    fill('#e8e0c8');
+    rect(sx + 10, sy - 9, 4, 9);
+    fill('#1e4a3e');
+    ctx.beginPath();
+    ctx.ellipse(sx + 12, sy - 9, 8, 5, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#3a7a6a');
+    ctx.beginPath();
+    ctx.ellipse(sx + 12, sy - 10, 7, 4, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.6 + pulse * 0.4;
+    fill('#8be06e');
+    rect(sx + 9, sy - 12, 2, 2);
+    rect(sx + 14, sy - 11, 2, 2);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Stoneback Crab: a grey stone-shelled crab, moss-green veins across
+   *  the dome, two big claws, six legs scuttling sideways. Shelled it
+   *  pulls everything in — a closed dome, no legs, no claws, a faint
+   *  shimmer over the shell. */
+  function drawCrab(sx, sy, wolf, dark, facing, flash) {
+    const wstate = wolf.mode || wolf.state || 'wander';
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const id = num(wolf.id, 0);
+    groundShadow(sx, sy, 20);
+    if (wstate === 'shell') {
+      // Closed dome: nothing sticks out, the shell faintly shimmers.
+      const shimmer = 0.25 + M.abs(M.sin(clock * 5)) * 0.2;
+      ctx.globalAlpha = shimmer;
+      fill('#8be06e');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 12, 24, 14, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      fill('#3a4048');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 10, 22, 13, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#6e7686');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 12, 19, 11, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#8b93a3');
+      ctx.beginPath();
+      ctx.ellipse(sx - 2, sy - 15, 10, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      // Moss veins over the dome.
+      fill('#3e8948');
+      rect(sx - 12, sy - 18, 2, 8);
+      rect(sx - 2, sy - 20, 2, 9);
+      rect(sx + 8, sy - 17, 2, 7);
+      fill('#5ec8b8');
+      rect(sx - 6, sy - 16, 2, 2);
+      rect(sx + 4, sy - 19, 2, 2);
+      // A "3 s" shell timer ticks down above the dome.
+      const left = M.max(0, num(wolf.shellT, 0));
+      if (left > 0) text(`${M.ceil(left)}`, sx, sy - 34, 12, '#eef1f5', 'center', true);
+    } else {
+      // Sidestep scuttle: legs ripple sideways, claws held out.
+      const scuttle = M.sin(clock * 12 + id * 2.3) * 2;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(flip, 1);
+      const outline = '#2c313a';
+      const shell = '#6e7686';
+      const shellLight = '#aab2c0';
+      const moss = '#3e8948';
+      // Six legs, three a side, rippling as it strafes.
+      fill(outline);
+      for (let i = 0; i < 3; i += 1) {
+        const lx = -14 + i * 12;
+        const lift = (i % 2 === 0 ? scuttle : -scuttle) * 0.5;
+        rect(lx - 2, -8 + lift, 4, 8 - lift);
+        rect(lx + 14 - 2, -8 - lift, 4, 8 + lift);
+      }
+      fill(shell);
+      for (let i = 0; i < 3; i += 1) {
+        const lx = -14 + i * 12;
+        const lift = (i % 2 === 0 ? scuttle : -scuttle) * 0.5;
+        rect(lx - 1, -7 + lift, 2, 7 - lift);
+        rect(lx + 14 - 1, -7 - lift, 2, 7 + lift);
+      }
+      // Claws: big, held forward, pale tips that snap.
+      const snap = wstate === 'chase' ? M.sin(clock * 18) * 2 : 0;
+      fill(outline);
+      ctx.beginPath();
+      ctx.ellipse(20, -10, 9, 7, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(18, -16, 6, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shell);
+      ctx.beginPath();
+      ctx.ellipse(20, -10, 7, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shellLight);
+      ctx.beginPath();
+      ctx.moveTo(24, -16);
+      ctx.lineTo(30, -20 - snap);
+      ctx.lineTo(28, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(24, -6);
+      ctx.lineTo(30, -2 + snap);
+      ctx.lineTo(27, -10);
+      ctx.closePath();
+      ctx.fill();
+      fill(outline);
+      ctx.beginPath();
+      ctx.ellipse(-20, -10, 7, 6, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shell);
+      ctx.beginPath();
+      ctx.ellipse(-20, -10, 5, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shellLight);
+      ctx.beginPath();
+      ctx.moveTo(-24, -14);
+      ctx.lineTo(-29, -18 + snap);
+      ctx.lineTo(-27, -11);
+      ctx.closePath();
+      ctx.fill();
+      // Shell dome: wide, flat, stone-grey with moss veins.
+      fill(outline);
+      ctx.beginPath();
+      ctx.ellipse(0, -14, 21, 11, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shell);
+      ctx.beginPath();
+      ctx.ellipse(0, -14, 19, 9, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(shellLight);
+      ctx.beginPath();
+      ctx.ellipse(-2, -17, 11, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(moss);
+      rect(-12, -20, 2, 6);
+      rect(-1, -22, 2, 7);
+      rect(9, -19, 2, 5);
+      fill('#5ec8b8');
+      rect(-7, -18, 2, 2);
+      rect(5, -20, 2, 2);
+      // Eye stalks: two black dots on short stalks at the front.
+      fill(outline);
+      rect(14, -24, 2, 5);
+      rect(18, -24, 2, 5);
+      fill('#14141e');
+      rect(14, -26, 3, 3);
+      rect(18, -26, 3, 3);
+      fill('#f2f0e4');
+      rect(15, -25, 1, 1);
+      rect(19, -25, 1, 1);
+      ctx.restore();
+    }
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 14, 20, 12, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 34;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 46, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 46 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
+  /** Glimmercap Mimic: disguised it IS a glowshroom node — same drawing,
+   *  no tell at all unless the Hunter's Charm spots it ("!" above).
+   *  Revealing it opens the cap into a jaw full of white fangs; revealed
+   *  it is a low purple-capped lunging thing, teeth bared, spots glowing. */
+  function drawMimic(sx, sy, wolf, dark, facing, flash) {
+    const wstate = wolf.mode || wolf.state || 'disguise';
+    if (wstate === 'disguise') {
+      drawGlowshroom(sx, sy);
+      if (wolf.spotted === true) {
+        // The Hunter's Charm gives it away: a gold "!" bobs above the cap.
+        const bob = M.sin(clock * 6) * 3;
+        text('!', sx, sy - 40 + bob, 20, '#f2c94c', 'center', true);
+      }
+      return;
+    }
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const id = num(wolf.id, 0);
+    const lunge = wstate === 'chase' ? M.sin(clock * 16 + id) * 2 : 0;
+    groundShadow(sx, sy, 14);
+    ctx.save();
+    ctx.translate(sx, sy - M.abs(lunge) * 0.5);
+    ctx.scale(flip, 1);
+    const outline = '#241a30';
+    const cap = '#7a3a8a';
+    const capLight = '#b678e0';
+    const jaw = '#3a2438';
+    // The reveal: the cap splits open — upper jaw up, lower jaw down.
+    const open = wstate === 'reveal' ? 0.5 + M.sin(clock * 10) * 0.2 : 1;
+    const jawGap = 8 * open;
+    // Lower jaw: pale stem turned chin, fangs pointing up.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -6 + jawGap, 12, 6, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(jaw);
+    ctx.beginPath();
+    ctx.ellipse(0, -6 + jawGap, 10, 4, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#f2f0e4');
+    for (const fx of [-7, -3, 1, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(fx - 2, -8 + jawGap);
+      ctx.lineTo(fx, -14 + jawGap);
+      ctx.lineTo(fx + 2, -8 + jawGap);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Upper jaw: the purple cap, fangs pointing down, spots glowing.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -18 - jawGap, 15, 10, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(cap);
+    ctx.beginPath();
+    ctx.ellipse(0, -18 - jawGap, 13, 8, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(capLight);
+    ctx.beginPath();
+    ctx.ellipse(-2, -22 - jawGap, 7, 4, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#8be06e');
+    rect(-9, -22 - jawGap, 2, 2);
+    rect(-1, -25 - jawGap, 2, 2);
+    rect(6, -21 - jawGap, 2, 2);
+    fill('#f2f0e4');
+    for (const fx of [-8, -4, 0, 4, 8]) {
+      ctx.beginPath();
+      ctx.moveTo(fx - 2, -12 - jawGap);
+      ctx.lineTo(fx, -6 - jawGap);
+      ctx.lineTo(fx + 2, -12 - jawGap);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Eyes: two furious green dots under the cap's rim.
+    fill('#8be06e');
+    rect(-7, -16 - jawGap, 3, 3);
+    rect(4, -16 - jawGap, 3, 3);
+    // Root-feet, scrabbling as it lunges.
+    fill(outline);
+    rect(-9, -2, 4, 4 + (lunge > 0 ? 2 : 0));
+    rect(5, -2, 4, 4 + (lunge < 0 ? 2 : 0));
+    ctx.restore();
+    if (wstate === 'reveal') {
+      text('Mimic!', sx, sy - 44, 14, '#e8b4ff', 'center', true);
+    }
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 14, 15, 11, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 26;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 46, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 46 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -2197,6 +2514,8 @@ export function createRenderer(canvas) {
         else if (ref.kind === 'lurker') drawLurker(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'spitter') drawSpitter(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'wisp') drawWisp(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'crab') drawCrab(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'mimic') drawMimic(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'bat') {
           // Telegraph: a pulsing red line from the bat to its locked target.
           if (mode === 'telegraph') {
@@ -2220,6 +2539,15 @@ export function createRenderer(canvas) {
       } else if (entry.kind === 'particle') {
         drawWorldParticle(s, ref);
       }
+    }
+
+    // Revealed mimic spots: a real glowshroom now grows where the mimic
+    // sat — the island remembers the trick, and so should the keeper.
+    for (const spot of arr(state.mimicSpots)) {
+      if (!spot) continue;
+      const s = worldToScreen(num(spot.x, island.cx), num(spot.y, island.cy));
+      if (s.x < -80 || s.x > W + 80 || s.y < -80 || s.y > H + 80) continue;
+      drawGlowshroom(s.x, s.y);
     }
 
     // Poison clouds (Spore Spitter) and spore shots in flight, in world space.
@@ -2652,6 +2980,57 @@ export function createRenderer(canvas) {
       ctx.fill();
       fill('#e8d5ff');
       rect(cx + 6, cy - 6, 2, 2);
+    } else if (kind === 'shell') {
+      // Shell plate: a grey stone shard, moss on one edge.
+      fill('#6e7686');
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy + 5);
+      ctx.lineTo(cx - 5, cy - 6);
+      ctx.lineTo(cx + 5, cy - 7);
+      ctx.lineTo(cx + 8, cy + 4);
+      ctx.closePath();
+      ctx.fill();
+      fill('#aab2c0');
+      rect(cx - 3, cy - 4, 4, 3);
+      fill('#3e8948');
+      rect(cx - 6, cy + 2, 3, 2);
+      rect(cx + 2, cy + 4, 3, 2);
+    } else if (kind === 'crabmeat') {
+      // Crab meat: pale pink flesh, a shell shard on the side.
+      fill('#e8a0a0');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 7, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#f2c0c0');
+      ctx.beginPath();
+      ctx.ellipse(cx - 1, cy - 1, 4, 3, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#8b93a3');
+      rect(cx + 5, cy - 4, 3, 3);
+    } else if (kind === 'shroom') {
+      // Glowshroom: teal cap with glowing green spots, pale stem.
+      fill('#e8e0c8');
+      rect(cx - 2, cy - 1, 4, 7);
+      fill('#3a7a6a');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 2, 7, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#8be06e');
+      rect(cx - 4, cy - 4, 2, 2);
+      rect(cx + 1, cy - 5, 2, 2);
+      rect(cx + 3, cy - 2, 2, 2);
+    } else if (kind === 'fang') {
+      // Mimic fang: a curved white tooth, sharp tip.
+      fill('#f2f0e4');
+      ctx.beginPath();
+      ctx.moveTo(cx - 2, cy - 7);
+      ctx.lineTo(cx + 3, cy - 6);
+      ctx.lineTo(cx + 1, cy + 6);
+      ctx.lineTo(cx - 3, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      fill('#c8c0a8');
+      rect(cx - 1, cy + 3, 2, 3);
     } else if (kind === 'hatchet') {
       fill('#7a5230');
       rect(cx - 1, cy - 7, 3, 14);
@@ -2821,7 +3200,7 @@ export function createRenderer(canvas) {
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
-    panel(x, 14, w, 252);
+    panel(x, 14, w, 300);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
     const rows = [
       ['wood', `Wood × ${inv.wood}`, 'stone', `Stone × ${inv.stone}`],
@@ -2829,7 +3208,9 @@ export function createRenderer(canvas) {
       ['pelt', `Pelt × ${inv.pelt}`, 'meat', `Meat × ${inv.meat}`],
       ['glowdust', `Glow × ${inv.glowdust}`, 'root', `Root × ${inv.root}`],
       ['spores', `Spore × ${inv.spores}`, 'wisp', `Wisp × ${inv.wisp}`],
-      ['wing', `Wing × ${inv.wing}`, null, ''],
+      ['wing', `Wing × ${inv.wing}`, 'shell', `Shell × ${inv.shell}`],
+      ['crabmeat', `Crab × ${inv.crabmeat}`, 'shroom', `Shroom × ${inv.shroom}`],
+      ['fang', `Fang × ${inv.fang}`, null, ''],
     ];
     let y = 48;
     for (const row of rows) {
@@ -2854,18 +3235,24 @@ export function createRenderer(canvas) {
       text(`${label} ${owned ? '✓' : '—'}`, tx + 17, y + 11, 12, owned ? '#f2c94c' : '#8b93a3', 'left');
       tx += 82;
     }
-    // Equipped weapon (one at a time) + armour + accessory + unspent talent points.
+    // Equipped weapon (one at a time) + armour + accessories + unspent talent points.
     const weaponName = state && state.weapon === 'bow' ? 'Thorn Bow'
       : state && state.weapon === 'shiv' ? 'Spore Shiv'
         : state && state.weapon === 'hatchet' ? 'Ember Hatchet' : 'Bare hands';
     const armourName = state && state.armour === 'mothwing' ? 'Mothwing Cloak'
-      : state && state.armour === 'cloak' ? 'Thorn Cloak' : '—';
-    const lampOwned = (state && Array.isArray(state.accessories) && state.accessories.indexOf('lamp') >= 0)
-      || (state && state.tools && state.tools.lamp === true);
+      : state && state.armour === 'cloak' ? 'Thorn Cloak'
+        : state && state.armour === 'plate' ? 'Stoneback Plate' : '—';
+    // Accessories: only two of Lamp / Charm / Boots fit — show which two
+    // are worn, so the choice is visible at a glance.
+    const accNames = { lamp: 'Lamp', charm: 'Charm', boots: 'Boots' };
+    const worn = (state && Array.isArray(state.accessories) ? state.accessories : [])
+      .map((a) => accNames[a] || a);
+    const accText = worn.length > 0 ? worn.join(' + ') : '—';
     const points = num(state ? state.talentPoints : undefined, 0);
     text(`Weapon: ${weaponName}`, x + 12, y + 30, 12, '#eef1f5', 'left');
-    text(`Armour: ${armourName}  ·  Lamp: ${lampOwned ? '✓' : '—'}`, x + 12, y + 47, 12, '#eef1f5', 'left');
-    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, x + 12, y + 64, 12, '#63c74d', 'left');
+    text(`Armour: ${armourName}`, x + 12, y + 47, 12, '#eef1f5', 'left');
+    text(`Gear (${worn.length}/2): ${accText}`, x + 12, y + 64, 12, '#eef1f5', 'left');
+    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, x + 12, y + 81, 12, '#63c74d', 'left');
     // Speaker icon: gold waves when sound is on, red X when muted.
     const muted = uiOf(state).muted;
     const mx = x + w - 30;
@@ -2909,11 +3296,10 @@ export function createRenderer(canvas) {
     const atBench = nearStructure(state, 'bench', 140);
     if (atBench) {
       // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
-      // with their costs, so the hint line only adds the two new crafts —
-      // all seven on one line would run off the right edge.
-      line = `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  (Hatchet · Cloak · Torch · Bow · Shiv on the hotbar above)`;
+      // with their costs, so the hint line only adds the letter-key crafts.
+      line = `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  [G] Plate ${costStr(COSTS.plate)}  ·  [J] Charm ${costStr(COSTS.charm)}  ·  [K] Boots ${costStr(COSTS.boots)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
-      line = '[C] Cook by the fire — 2 berries (meal) or 1 boar meat (+100 hunger)';
+      line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
     } else {
       line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · C cook · T talents · M map · N mute · H help · P pause';
     }
@@ -3123,7 +3509,7 @@ export function createRenderer(canvas) {
     }
     if (darknessOf(state) > 0.5) {
       for (const w of arr(state.wolves)) {
-        if (!w || w.kind === 'boar' || w.kind === 'lurker' || w.kind === 'spitter') continue;
+        if (!w || w.kind === 'boar' || w.kind === 'lurker' || w.kind === 'spitter' || w.kind === 'crab' || w.kind === 'mimic') continue;
         const p = toMap(num(w.x, 0), num(w.y, 0));
         if (w.kind === 'moth') {
           fill('#ffb347');
@@ -3145,6 +3531,9 @@ export function createRenderer(canvas) {
     // Lurkers and Spitters live in the Wildwood by day and night: the
     // Lurker shows only while breached / surfaced (never while burrowed),
     // the Spitter always (purple). Both read on the map at any hour.
+    // Stoneback Crabs live in the Deep Isle by day and night (grey).
+    // A Glimmercap Mimic shows NO dot while disguised — hiding is the
+    // point — only once revealed and attacking (bright green).
     for (const w of arr(state.wolves)) {
       if (!w) continue;
       const p = toMap(num(w.x, 0), num(w.y, 0));
@@ -3155,6 +3544,14 @@ export function createRenderer(canvas) {
         rect(p.x - 2, p.y - 2, 4, 4);
       } else if (w.kind === 'spitter') {
         fill('#b678e0');
+        rect(p.x - 2, p.y - 2, 4, 4);
+      } else if (w.kind === 'crab') {
+        fill('#8b93a3');
+        rect(p.x - 2, p.y - 2, 4, 4);
+      } else if (w.kind === 'mimic') {
+        const mode = w.mode || w.state || 'disguise';
+        if (mode === 'disguise') continue;
+        fill('#8be06e');
         rect(p.x - 2, p.y - 2, 4, 4);
       }
     }
@@ -3208,16 +3605,16 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  /** Talent panel (T): tier-1 + tier-2 talents (Batch 3). Rows are 44 px
-   *  tall starting at y + 96 — main.js hit-tests the same rects for
-   *  clicks (keys 1-7). Tier-2 rows show their tier-1 requirement until
-   *  it is learned. */
+  /** Talent panel (T): tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4).
+   *  Rows are 44 px tall starting at y + 96 — main.js hit-tests the
+   *  same rects for clicks (keys 1-9). Tier-2/3 rows show their tier-1
+   *  requirement until it is learned. */
   function drawTalentPanel(state) {
     if (!state || state.talentPanel !== true) return;
     const points = num(state.talentPoints, 0);
     const talents = state && typeof state.talents === 'object' && state.talents !== null ? state.talents : EMPTY_OBJ;
     const w = 560;
-    const h = 430;
+    const h = 540;
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     fill('rgba(8, 10, 20, 0.55)');
@@ -3233,6 +3630,8 @@ export function createRenderer(canvas) {
       { key: 'keeper', num: '[5]', name: "Keeper's Light 守灯人 — Survival", desc: 'Ember drains 20% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy' },
       { key: 'swift', num: '[6]', name: 'Swift Hands 快手 — Combat', desc: 'Attack interval -20% (melee + bow)', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge' },
       { key: 'efficient', num: '[7]', name: 'Efficient Hands 巧手 — Gather', desc: 'Crafting costs -1 per material (min 1)', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye' },
+      { key: 'slayer', num: '[8]', name: 'Beast Slayer 猎兽者 — Combat', desc: '+25% damage vs wolves, boars and crabs', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge' },
+      { key: 'herbalist', num: '[9]', name: 'Herbalist 草药学 — Gather', desc: 'Cooked meals +20% hunger, health and sanity', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye' },
     ];
     for (let i = 0; i < rows.length; i += 1) {
       const r = rows[i];
@@ -3249,7 +3648,7 @@ export function createRenderer(canvas) {
       text(r.desc, x + 34, ry + 34, 12, locked ? '#6e7686' : '#c8d0dc', 'left');
       text(owned ? 'LEARNED ✓' : locked ? `needs ${r.needsName}` : '1 point', x + w - 34, ry + 25, 13, owned ? '#63c74d' : locked ? '#6e7686' : can ? '#f2c94c' : '#8b93a3', 'right', true);
     }
-    text('Press 1-7 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
+    text('Press 1-9 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
   /** Memory-stone parchment: the full fragment, waiting for Space/click. */
@@ -3286,9 +3685,10 @@ export function createRenderer(canvas) {
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
       'F — befriend a nearby wolf (2 berries) · 1-4 — build · 5-7 — craft at the bench · 8 — trap',
       '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
-      'V — Mothwing Cloak · B — Lure Lamp (bench) · A Nightwing is only hittable on the ground after its swoop',
+      'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
+      'Only two accessories fit at once (Lamp / Charm / Boots) — seating a third puts the oldest away.',
       'T — talents (1 point per goal / stone / boss) · M — map · N — mute · H — this help · P / Esc — pause',
-      '',
+      'A Nightwing is only hittable on the ground after its swoop.',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
       'build the signal fire (4) and be rescued at dawn.',
     ];

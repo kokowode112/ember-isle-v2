@@ -11,17 +11,18 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing} (also state.inv), tools
-// {hatchet,cloak,torch,bow,shiv,mothwing,lamp}, weapon ('none'|'hatchet'|'bow'|'shiv'), armour
-// ('none'|'cloak'|'mothwing' — one at a time; tools.* is ownership, armour is what is worn),
-// accessories ['lamp', ...] (up to 2), maxHp,
-// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient}, talentPanel, clouds [{x,y,t,dur}],
-// shots [{x,y,ox,oy,tx,ty,t,dur}], nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang} (also state.inv), tools
+// {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots}, weapon ('none'|'hatchet'|'bow'|'shiv'), armour
+// ('none'|'cloak'|'mothwing'|'plate' — one at a time; tools.* is ownership, armour is what is worn),
+// accessories ['lamp','charm','boots'] (up to 2 — pick two of three), maxHp,
+// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist}, talentPanel, clouds [{x,y,t,dur}],
+// shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
+// nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
 // alive,active,regrowT,variant,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
 // [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded',state (mirror; tamed reads 'chase'),facing,hitFlash,
+// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded'|'shell'|'disguise'|'reveal',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
 // lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
 // quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
@@ -44,7 +45,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  ARMOUR, BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  ARMOUR, BOOTS, BUILD, CHARM, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -150,14 +151,14 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0 },
-      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0 },
+      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false },
       weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv'
-      armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak)
-      accessories: [], // equipped accessories, up to 2: ['lamp', ...]
+      armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak) | 'plate' (Stoneback Plate)
+      accessories: [], // equipped accessories, up to 2 of lamp / charm / boots
       maxHp: METERS.max,
       talentPoints: 0, // +1 per goal, +1 per stone read, +1 per boss kill
-      talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false }, // tier-1 + tier-2 (Batch 3)
+      talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false, slayer: false, herbalist: false }, // tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4)
       talentPanel: null, // open talent panel; the world holds still until dismissed
       nodes,
       stones,
@@ -185,6 +186,9 @@ export function createWorld(seed) {
       nextBoarAt: 18, // daytime boar director: first boar ~18 s into day 1
       nextLurkerAt: 190, // day 2: the Wildwood wakes (lurker + spitter directors)
       nextSpitterAt: 195,
+      nextCrabAt: 365, // day 3: the Deep Isle wakes (crab + mimic directors)
+      nextMimicAt: 372,
+      mimicSpots: [], // revealed mimic spots, now real glowshrooms, forever
       clouds: [], // poison clouds {x, y, t, dur} left by Spitter shots
       shots: [], // arcing spore shots in flight {x, y, tx, ty, t, dur}
       lastStandUsed: false,
@@ -249,8 +253,9 @@ export function createWorld(seed) {
     return EVENT_GOAL;
   }
 
-  /** Spend a talent point. Tier-2 talents (S2/S3/C2/G2) need their
-   *  branch's tier-1 first. Returns a short result string. */
+  /** Spend a talent point. Tier-2 talents (S2/S3/C2/G2) and tier-3
+   *  talents (C3/G3) need their branch's tier-1 first. Returns a short
+   *  result string. */
   function buyTalent(id) {
     const key = id === 'S1' || id === 's1' ? 'hardy'
       : id === 'C1' || id === 'c1' ? 'sharp'
@@ -258,7 +263,9 @@ export function createWorld(seed) {
           : id === 'S2' || id === 's2' ? 'warm'
             : id === 'S3' || id === 's3' ? 'keeper'
               : id === 'C2' || id === 'c2' ? 'swift'
-                : id === 'G2' || id === 'g2' ? 'efficient' : id;
+                : id === 'G2' || id === 'g2' ? 'efficient'
+                  : id === 'C3' || id === 'c3' ? 'slayer'
+                    : id === 'G3' || id === 'g3' ? 'herbalist' : id;
     const def = TALENTS[key];
     if (!def) return { result: 'unknown', events: 0 };
     if (state.talents[key]) return { result: 'already', events: 0 };
@@ -288,6 +295,89 @@ export function createWorld(seed) {
    *  poison-cloud sanity drain while it is worn. */
   function sanityDrainMult() {
     return state.armour === 'mothwing' ? ARMOUR.mothwing.sanityMult : 1;
+  }
+
+  /** Is an accessory worn (not merely owned)? */
+  function hasAccessory(kind) {
+    return state.accessories.indexOf(kind) >= 0;
+  }
+
+  /** Boarhide Boots: charge-type telegraphs last 0.3 s longer — easier to
+   *  dodge a boar charge or a Nightwing swoop. */
+  function telegraphBonus() {
+    return hasAccessory('boots') ? BOOTS.telegraphBonus : 0;
+  }
+
+  /** Walk speed: Boarhide Boots +25, Stoneback Plate -10 (sprinting is a
+   *  burst and is unchanged). */
+  function playerWalkSpeed() {
+    let speed = PLAYER.speed;
+    if (hasAccessory('boots')) speed += BOOTS.speed;
+    if (state.armour === 'plate') speed -= ARMOUR.plate.speedPenalty;
+    return Math.max(120, speed);
+  }
+
+  /** Is the keeper standing behind this monster — on the far side of the
+   *  way it faces? The crab's shell only covers its front. */
+  function isBehind(wolf) {
+    const dx = state.player.x - wolf.x;
+    const dy = state.player.y - wolf.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    return (dx / d) * Math.cos(wolf.facing || 0) + (dy / d) * Math.sin(wolf.facing || 0) < 0;
+  }
+
+  /** Crab shell armour, applied to one landed hit. Shelled: invulnerable
+   *  from the front, the back is bare. Unshelled: the Hatchet chops
+   *  through the shell (full damage), other attacks glance off the front
+   *  for half, the back is bare. Returns the damage that lands (0 when
+   *  the shell turns the hit). */
+  function crabHitDamage(crab, damage, isHatchet) {
+    if (crab.kind !== 'crab') return damage;
+    if (crab.mode === 'shell') return isBehind(crab) ? damage : 0;
+    if (isHatchet || isBehind(crab)) return damage;
+    return Math.ceil(damage / 2);
+  }
+
+  /** A crab that drops to 30% HP retracts into its shell once: 3 s,
+   *  +10 HP, invulnerable from the front. Back attacks, the Hatchet from
+   *  behind and poison still work, so it can never turtle forever. */
+  function maybeShell(crab) {
+    if (crab.kind !== 'crab' || crab.shellUsed || crab.hp <= 0) return;
+    if (crab.hp > crab.maxHp * MONSTERS.crab.shellAt) return;
+    crab.shellUsed = true;
+    crab.mode = 'shell';
+    crab.shellT = MONSTERS.crab.shellSeconds;
+    crab.hp = Math.min(crab.maxHp, crab.hp + MONSTERS.crab.shellHeal);
+    pushToast('The crab retracts into its shell — strike from behind!', 'warn');
+  }
+
+  /** A mimic's transformation moment: it opens its jaws, and the spot it
+   *  sat on permanently becomes a real glowshroom. */
+  function revealMimic(wolf) {
+    if (wolf.kind !== 'mimic' || wolf.mode !== 'disguise') return;
+    wolf.mode = 'reveal';
+    wolf.revealT = MONSTERS.mimic.revealSeconds;
+    wolf.spotted = false;
+    state.mimicSpots.push({ x: wolf.x, y: wolf.y });
+    pushToast('The mushroom opens its jaws — a Glimmercap Mimic!', 'warn');
+    pushFloater(wolf.x, wolf.y - 30, 'Mimic!');
+  }
+
+  /** One attack's damage against a target: Beast Slayer (C3) +25% vs
+   *  wolves, boars and crabs; the Hunter's Charm crits 10% of attacks
+   *  for double damage. Returns { damage, crit }. */
+  function attackDamageVs(target, base) {
+    let damage = base;
+    if (state.talents.slayer && (target.kind === 'wolf' || target.kind === 'alpha'
+      || target.kind === 'boar' || target.kind === 'crab')) {
+      damage = Math.round(damage * TALENTS.slayer.beastMult);
+    }
+    let crit = false;
+    if (hasAccessory('charm') && rng() < CHARM.critChance) {
+      damage *= CHARM.critMult;
+      crit = true;
+    }
+    return { damage, crit };
   }
 
   /** Bench-craft cost with Efficient Hands (G2): -1 per material, min 1. */
@@ -390,6 +480,8 @@ export function createWorld(seed) {
   /** EVENT_OVER on run end, EVENT_HIT on a survived hit, 0 if ignored. */
   function damagePlayer(amount, source) {
     if (state.outcome || state.player.invulnT > 0) return 0;
+    // Stoneback Plate: every hit lands 2 lighter (never below 1).
+    if (state.armour === 'plate') amount = Math.max(1, amount - ARMOUR.plate.reduction);
     state.player.invulnT = 0.3;
     state.player.hitFlash = 1;
     state.meters.health -= amount;
@@ -466,6 +558,20 @@ export function createWorld(seed) {
       pushToast('Cinder Moth down! +1 glowdust', 'info');
       return 0;
     }
+    if (wolf.kind === 'crab') {
+      state.inventory.shell += MONSTERS.crab.shell;
+      state.inventory.crabmeat += MONSTERS.crab.crabmeat;
+      addScore(MONSTERS.crab.killScore, wolf.x, wolf.y);
+      pushToast(`Stoneback Crab down! +${MONSTERS.crab.shell} shell plates, +${MONSTERS.crab.crabmeat} crab meat`, 'goal');
+      return 0;
+    }
+    if (wolf.kind === 'mimic') {
+      state.inventory.shroom += MONSTERS.mimic.shroom;
+      state.inventory.fang += MONSTERS.mimic.fang;
+      addScore(MONSTERS.mimic.killScore, wolf.x, wolf.y);
+      pushToast(`Glimmercap Mimic down! +${MONSTERS.mimic.shroom} glowshrooms, +${MONSTERS.mimic.fang} mimic fang`, 'goal');
+      return 0;
+    }
     addScore(WOLF.killScore, wolf.x, wolf.y);
     return 0;
   }
@@ -493,9 +599,11 @@ export function createWorld(seed) {
         : kind === 'lurker' ? MONSTERS.lurker
           : kind === 'spitter' ? MONSTERS.spitter
             : kind === 'wisp' ? MONSTERS.wisp
-              : kind === 'bat' ? MONSTERS.bat : null;
+              : kind === 'bat' ? MONSTERS.bat
+                : kind === 'crab' ? MONSTERS.crab
+                  : kind === 'mimic' ? MONSTERS.mimic : null;
     const hp = kind === 'alpha' ? WOLF.alphaHp : stats ? stats.hp : WOLF.hp;
-    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : kind === 'bat' ? 'circle' : 'chase');
+    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : kind === 'bat' ? 'circle' : kind === 'mimic' ? 'disguise' : 'chase');
     const wolf = {
       id: nextWolfId,
       kind,
@@ -550,6 +658,18 @@ export function createWorld(seed) {
       swoopT: 0,
       swoopHit: false,
       groundedT: 0,
+      // Stoneback Crab state: sidesteps (strafeDir flips every few
+      // seconds), retracts into its shell once at 30% HP. The RNG draws
+      // happen only for crabs, so other kinds keep their exact stream.
+      strafeDir: kind === 'crab' ? (rng() < 0.5 ? -1 : 1) : 1,
+      strafeT: kind === 'crab' ? 1 + rng() * 2 : 0,
+      shellT: 0,
+      shellUsed: false,
+      // Glimmercap Mimic state: disguised as a glowshroom until a keeper
+      // comes within 80 px (or strikes it); the Hunter's Charm spots it
+      // ("!") at 200 px without revealing it.
+      revealT: 0,
+      spotted: false,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -719,6 +839,7 @@ export function createWorld(seed) {
         state.structures.splice(i, 1);
         wolf.hp -= WOLF.trapDamage;
         wolf.hitFlash = 1;
+        maybeShell(wolf); // a trap can drive a crab into its shell too
         pushToast('A spike trap springs!', 'info');
         if (wolf.hp <= 0) killWolf(wolf);
         return true;
@@ -777,15 +898,20 @@ export function createWorld(seed) {
       if (dp2 < 55 && wolf.biteT <= 0) {
         wolf.biteT = WOLF.biteCooldown;
         wolf.mode = 'wander';
+        // Stoneback Plate: a boar charge only ever deals damage — no
+        // knockback, no stun. (No knockback or stun effect on the keeper
+        // exists today, so the plate's immunity is already the behaviour;
+        // this is the branch a future one would have to respect.)
         return damagePlayer(B.chargeDamage, 'boar');
       }
       if (wolf.chargeDist > B.chargeMaxDist || dp2 > B.stopRange) wolf.mode = 'wander';
       return 0;
     }
     // Wander / graze; a close keeper by day triggers the windup.
+    // Boarhide Boots stretch the windup 0.3 s — more time to sidestep.
     if (canCharge && dp <= B.senseRange) {
       wolf.mode = 'windup';
-      wolf.windupT = B.windup;
+      wolf.windupT = B.windup + telegraphBonus();
       return 0;
     }
     wolf.wanderT -= dt;
@@ -839,7 +965,9 @@ export function createWorld(seed) {
       wolf.diveT -= dt;
       const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
       // The Lure Lamp holds the moths: they orbit the light and never dive.
-      if (wolf.diveT <= 0 && dp < MO.diveRange && !state.tools.lamp) {
+      // Only while it is actually worn — an owned lamp put away (two
+      // accessories fit) holds nothing.
+      if (wolf.diveT <= 0 && dp < MO.diveRange && !hasAccessory('lamp')) {
         wolf.mode = 'dive';
         wolf.diveTime = MO.diveSeconds;
       } else if (wolf.diveT <= 0) {
@@ -1001,7 +1129,7 @@ export function createWorld(seed) {
         fy = (wolf.y - state.player.y) / dp;
       }
       flee = true;
-    } else if (state.tools.lamp && dp < lampRepel) {
+    } else if (hasAccessory('lamp') && dp < lampRepel) {
       // The Lure Lamp repels it within 200 px of the keeper.
       if (dp > 0.01) {
         fx = (wolf.x - state.player.x) / dp;
@@ -1057,7 +1185,8 @@ export function createWorld(seed) {
       wolf.circleT -= dt;
       if (wolf.circleT <= 0) {
         wolf.mode = 'telegraph';
-        wolf.telegraphT = B.telegraph;
+        // Boarhide Boots stretch the telegraph 0.3 s — more time to dodge.
+        wolf.telegraphT = B.telegraph + telegraphBonus();
         wolf.lockX = state.player.x;
         wolf.lockY = state.player.y;
       }
@@ -1108,12 +1237,115 @@ export function createWorld(seed) {
     return 0;
   }
 
+  /** Stoneback Crab: a slow armoured tank that sidesteps — it closes
+   *  distance in arcs, mostly sideways, flipping its strafe every few
+   *  seconds — and claws at 11 inside 90 px. At 30% HP it retracts into
+   *  its shell for 3 s (see maybeShell): still, silent, front-armoured. */
+  function updateCrab(wolf, dt, harmless) {
+    const C = MONSTERS.crab;
+    if (wolf.mode === 'shell') {
+      wolf.shellT -= dt;
+      if (wolf.shellT <= 0) wolf.mode = 'wander';
+      return 0;
+    }
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    if (harmless || !(wolf.aggro || dp <= C.senseRange)) {
+      // Idle on the shore: a slow sideways drift, claws tucked.
+      wolf.strafeT -= dt;
+      if (wolf.strafeT <= 0) {
+        wolf.strafeT = 2 + rng() * 2;
+        wolf.strafeDir = -wolf.strafeDir;
+      }
+      const nx = clamp(wolf.x + wolf.strafeDir * C.speed * 0.4 * dt, 60, ISLAND.size - 60);
+      wolf.x = nx;
+      return 0;
+    }
+    // Strafe in: mostly sideways, slowly closing — an arc, not a charge.
+    wolf.strafeT -= dt;
+    if (wolf.strafeT <= 0) {
+      wolf.strafeT = 2 + rng() * 1.5;
+      wolf.strafeDir = -wolf.strafeDir;
+    }
+    const d = dp || 1;
+    const dx = (state.player.x - wolf.x) / d;
+    const dy = (state.player.y - wolf.y) / d;
+    const px = -dy * wolf.strafeDir;
+    const py = dx * wolf.strafeDir;
+    let mx = dx * 0.55 + px * 0.85;
+    let my = dy * 0.55 + py * 0.85;
+    const len = Math.sqrt(mx * mx + my * my) || 1;
+    mx /= len;
+    my /= len;
+    wolf.x = clamp(wolf.x + mx * C.speed * dt, 60, ISLAND.size - 60);
+    wolf.y = clamp(wolf.y + my * C.speed * dt, 60, ISLAND.size - 60);
+    checkTrap(wolf);
+    if (!state.wolves.includes(wolf)) return 0;
+    const dp2 = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    if (dp2 < C.clawRange && wolf.biteT <= 0) {
+      wolf.biteT = WOLF.biteCooldown;
+      return damagePlayer(C.clawDamage, 'crab');
+    }
+    return 0;
+  }
+
+  /** Glimmercap Mimic: disguised it is only a glowing mushroom, sitting
+   *  still. Inside 80 px it reveals itself — a 0.5 s transformation
+   *  moment — then pounces fast (200) and bites hard (12) on a quick
+   *  0.9 s cadence. The Hunter's Charm spots it ("!") at 200 px without
+   *  revealing it; striking the disguise reveals it at once. */
+  function updateMimic(wolf, dt, harmless) {
+    const M = MONSTERS.mimic;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    if (wolf.mode === 'disguise') {
+      wolf.spotted = hasAccessory('charm') && dp <= CHARM.revealRange;
+      if (!harmless && dp <= M.revealRange) revealMimic(wolf);
+      return 0;
+    }
+    if (wolf.mode === 'reveal') {
+      wolf.revealT -= dt;
+      if (wolf.revealT <= 0) wolf.mode = 'chase';
+      return 0;
+    }
+    // Revealed: a fast pounce, no patience left.
+    const next = moveToward(wolf, state.player.x, state.player.y, M.speed, dt);
+    wolf.x = next.x;
+    wolf.y = next.y;
+    checkTrap(wolf);
+    if (!state.wolves.includes(wolf)) return 0;
+    if (dist(wolf.x, wolf.y, state.player.x, state.player.y) < 55 && wolf.biteT <= 0) {
+      wolf.biteT = 0.9;
+      return damagePlayer(M.pounceDamage, 'mimic');
+    }
+    return 0;
+  }
+
+  /** Day-3+ Deep Isle ambient monsters: crabs and mimics spawn in the
+   *  Deep Isle ring (960-1100 px from the centre), never near the keeper,
+   *  capped at 3 crabs and 2 mimics. Day 1-2 stay untouched, so night 2
+   *  stays winnable. */
+  function spawnDeepAmbient(kind) {
+    const M = MONSTERS[kind];
+    let count = 0;
+    for (const w of state.wolves) if (w.kind === kind) count += 1;
+    if (count >= M.cap) return;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = M.spawnRingMin + rng() * (M.spawnRingMax - M.spawnRingMin);
+      const x = ISLAND.centre + Math.cos(angle) * radius;
+      const y = ISLAND.centre + Math.sin(angle) * radius;
+      if (dist(x, y, state.player.x, state.player.y) < 450) continue;
+      spawnWolf(kind, x, y, kind === 'mimic' ? { mode: 'disguise' } : { mode: 'wander' });
+      return;
+    }
+  }
+
   function updateWolf(wolf, dt, harmless) {
     if (wolf.biteT > 0) wolf.biteT -= dt;
     if (wolf.attackT > 0) wolf.attackT -= dt;
     if (wolf.hitFlash > 0) wolf.hitFlash = Math.max(0, wolf.hitFlash - dt * 2);
 
-    // Spore Shiv poison ticks on any monster, armour or no armour.
+    // Spore Shiv poison ticks on any monster, armour or no armour —
+    // including a shelled crab (poison is one of the ways through).
     if (wolf.poisonT > 0) {
       wolf.poisonT -= dt;
       wolf.hp -= wolf.poisonDps * dt;
@@ -1121,21 +1353,29 @@ export function createWorld(seed) {
         killWolf(wolf);
         return 0;
       }
+      maybeShell(wolf);
     }
 
     if (wolf.tamed) {
       // A circling / swooping Nightwing is out of reach: a tamed wolf
       // ignores it and stays with the keeper instead of chasing the sky.
+      // A disguised mimic is just a mushroom to a wolf, too.
       const foe = nearestWolf(wolf.x, wolf.y, WOLF.tameRange, false);
-      const reachableFoe = foe && foe.kind === 'bat' && foe.mode !== 'grounded' ? null : foe;
+      let reachableFoe = foe;
+      if (reachableFoe && reachableFoe.kind === 'bat' && reachableFoe.mode !== 'grounded') reachableFoe = null;
+      if (reachableFoe && reachableFoe.kind === 'mimic' && reachableFoe.mode === 'disguise') reachableFoe = null;
       if (reachableFoe) {
         const next = moveToward(wolf, reachableFoe.x, reachableFoe.y, WOLF.tameSpeed, dt);
         wolf.x = next.x;
         wolf.y = next.y;
         if (dist(wolf.x, wolf.y, reachableFoe.x, reachableFoe.y) < 44 && wolf.attackT <= 0) {
           wolf.attackT = WOLF.tameAttackCooldown;
+          // A shelled crab is invulnerable from the front — a wolf cannot
+          // aim for its back, so the shell holds against it.
+          if (reachableFoe.kind === 'crab' && reachableFoe.mode === 'shell') return 0;
           reachableFoe.hp -= WOLF.tameDamage;
           reachableFoe.hitFlash = 1;
+          maybeShell(reachableFoe);
           if (reachableFoe.hp <= 0) killWolf(reachableFoe);
         }
       } else if (dist(wolf.x, wolf.y, state.player.x, state.player.y) > 120) {
@@ -1155,6 +1395,9 @@ export function createWorld(seed) {
     // Batch 3 monsters run their own AI too.
     if (wolf.kind === 'wisp') return updateWisp(wolf, dt, harmless);
     if (wolf.kind === 'bat') return updateBat(wolf, dt, harmless);
+    // Batch 4 monsters run their own AI too.
+    if (wolf.kind === 'crab') return updateCrab(wolf, dt, harmless);
+    if (wolf.kind === 'mimic') return updateMimic(wolf, dt, harmless);
 
     if (wolf.mode === 'stare') {
       wolf.stareT -= dt;
@@ -1339,18 +1582,28 @@ export function createWorld(seed) {
    *  Nightwing is only hittable on the ground, right after its swoop. */
   function dealRangedHit(wolf) {
     if (wolf.kind === 'bat' && wolf.mode !== 'grounded') return { result: 'too-high', events: 0 };
-    const damage = WEAPONS.bow.damage + (state.talents.sharp ? TALENTS.sharp.attack : 0);
+    const base = WEAPONS.bow.damage + (state.talents.sharp ? TALENTS.sharp.attack : 0);
+    const struck = attackDamageVs(wolf, base); // Beast Slayer + Charm crit
+    // An arrow is not a hatchet: a crab's shell halves it from the front,
+    // and a shelled crab turns it away entirely from the front.
+    const damage = crabHitDamage(wolf, struck.damage, false);
     state.player.attackT = bowInterval();
     state.player.chopAnim = 1;
     wolf.hp -= damage;
     wolf.hitFlash = 1;
     wolf.aggro = true;
+    if (struck.crit) pushFloater(wolf.x, wolf.y - 30, 'CRIT!');
+    if (damage <= 0) pushFloater(wolf.x, wolf.y - 30, 'Shell!');
+    if (wolf.kind === 'mimic' && wolf.mode === 'disguise') revealMimic(wolf);
     const d = dist(wolf.x, wolf.y, state.player.x, state.player.y) || 1;
-    wolf.x += ((wolf.x - state.player.x) / d) * 12;
-    wolf.y += ((wolf.y - state.player.y) / d) * 12;
+    if (damage > 0) {
+      wolf.x += ((wolf.x - state.player.x) / d) * 12;
+      wolf.y += ((wolf.y - state.player.y) / d) * 12;
+    }
     // A brief arrow streak so the shot reads on screen.
     state.particles.push({ x: wolf.x, y: wolf.y, z: 14, kind: 'spark', life: 0.25, maxLife: 0.25, size: 3, color: '#f2c94c' });
     if (wolf.hp <= 0) return { result: wolf.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(wolf) };
+    maybeShell(wolf);
     return { result: 'shot', events: 0 };
   }
 
@@ -1395,10 +1648,21 @@ export function createWorld(seed) {
     // Hands (C2) shortens the swing by 20%.
     state.player.attackT = attackInterval();
     state.player.chopAnim = 1;
-    best.hp -= meleeDamage();
+    const usingHatchet = state.weapon === 'hatchet'
+      || (state.weapon === 'none' && state.tools.hatchet);
+    const struck = attackDamageVs(best, meleeDamage()); // Beast Slayer + Charm crit
+    // A crab's shell halves a frontal hit (the Hatchet chops through it),
+    // and a shelled crab turns a frontal hit away entirely.
+    const damage = crabHitDamage(best, struck.damage, usingHatchet);
+    best.hp -= damage;
     best.hitFlash = 1;
     best.aggro = true;
-    // Spore Shiv: the hit applies spore poison (3 s, -3/s, ignores armour).
+    if (struck.crit) pushFloater(best.x, best.y - 30, 'CRIT!');
+    if (damage <= 0) pushFloater(best.x, best.y - 30, 'Shell!');
+    // Striking a disguised mimic reveals it at once.
+    if (best.kind === 'mimic' && best.mode === 'disguise') revealMimic(best);
+    // Spore Shiv: the hit applies spore poison (3 s, -3/s, ignores armour) —
+    // even a hit the shell turns away still leaves its spores behind.
     if (state.weapon === 'shiv') {
       best.poisonT = WEAPONS.shiv.poisonSeconds;
       best.poisonDps = WEAPONS.shiv.poisonDps;
@@ -1414,9 +1678,12 @@ export function createWorld(seed) {
       return { result: 'hit', events: 0 };
     }
     const d = dist(best.x, best.y, state.player.x, state.player.y) || 1;
-    best.x += ((best.x - state.player.x) / d) * 24;
-    best.y += ((best.y - state.player.y) / d) * 24;
+    if (damage > 0) {
+      best.x += ((best.x - state.player.x) / d) * 24;
+      best.y += ((best.y - state.player.y) / d) * 24;
+    }
     if (best.hp <= 0) return { result: best.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(best) };
+    maybeShell(best);
     // Two surfaced hits and the Lurker digs in and relocates to ambush again.
     if (best.kind === 'lurker' && best.mode === 'chase') {
       best.hitsTaken += 1;
@@ -1494,23 +1761,46 @@ export function createWorld(seed) {
     return { result: 'built', events };
   }
 
+  /** Seat an accessory in one of the two slots. Only two fit: seating a
+   *  third puts the oldest one away (it stays owned and can be re-seated
+   *  free). Returns the accessory put away, or null. */
+  function slotAccessory(kind) {
+    let removed = null;
+    if (state.accessories.length >= 2) removed = state.accessories.shift();
+    state.accessories.push(kind);
+    return removed;
+  }
+
   function tryCraft(kind) {
-    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp'];
+    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp', 'plate', 'charm', 'boots'];
     const cost = craftCost(kind);
     if (!cost || !allowed.includes(kind)) {
       return { result: 'unknown', events: 0 };
     }
-    // Armour is one at a time: owning both cloaks, re-crafting one just
-    // re-equips it free — crafting the Mothwing Cloak replaces the Thorn
-    // Cloak (and back again), the two protections never stack.
-    if ((kind === 'cloak' || kind === 'mothwing') && state.tools[kind]) {
+    // Armour is one at a time: owning all three, re-crafting one just
+    // re-equips it free — crafting the Stoneback Plate replaces the
+    // Thorn Cloak or the Mothwing Cloak (and back again), the three
+    // protections never stack.
+    if ((kind === 'cloak' || kind === 'mothwing' || kind === 'plate') && state.tools[kind]) {
       if (state.armour === kind) return { result: 'already', events: 0 };
       state.armour = kind;
-      pushToast(`${kind === 'cloak' ? 'Thorn Cloak' : 'Mothwing Cloak'} equipped.`, 'info');
+      pushToast(`${kind === 'cloak' ? 'Thorn Cloak' : kind === 'mothwing' ? 'Mothwing Cloak' : 'Stoneback Plate'} equipped.`, 'info');
       return { result: 'equipped', events: 0 };
     }
-    // The Lure Lamp is an accessory (up to 2 slots; the first accessory).
-    if (kind === 'lamp' && state.tools.lamp) return { result: 'already', events: 0 };
+    // Accessories: only two of lamp / charm / boots fit at once. An owned
+    // accessory that was put away re-seats free (putting the oldest away).
+    const ACCESSORIES = ['lamp', 'charm', 'boots'];
+    if (ACCESSORIES.includes(kind)) {
+      if (state.accessories.includes(kind)) return { result: 'already', events: 0 };
+      if (state.tools[kind]) {
+        const removed = slotAccessory(kind);
+        const names = { lamp: 'Lure Lamp', charm: "Hunter's Charm", boots: 'Boarhide Boots' };
+        pushToast(removed
+          ? `${names[kind]} equipped — ${names[removed]} put away (only two accessories fit).`
+          : `${names[kind]} equipped.`, 'info');
+        return { result: 'equipped', events: 0 };
+      }
+    }
     // Re-equipping a weapon already owned (e.g. back to the Hatchet after
     // the Bow) costs nothing — only the first craft pays.
     if (state.tools[kind]) {
@@ -1528,15 +1818,21 @@ export function createWorld(seed) {
     pay(cost);
     state.tools[kind] = true;
     if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') state.weapon = kind; // one weapon at a time
-    if (kind === 'cloak' || kind === 'mothwing') state.armour = kind; // one armour at a time
-    if (kind === 'lamp' && state.accessories.length < 2) state.accessories.push('lamp');
+    if (kind === 'cloak' || kind === 'mothwing' || kind === 'plate') state.armour = kind; // one armour at a time
+    if (ACCESSORIES.includes(kind)) {
+      const removed = slotAccessory(kind);
+      if (removed) {
+        const names = { lamp: 'Lure Lamp', charm: "Hunter's Charm", boots: 'Boarhide Boots' };
+        pushToast(`${names[removed]} put away — only two accessories fit.`, 'info');
+      }
+    }
     let events = completeGoal('tool');
     if (!state.discoveredCraft) {
       state.discoveredCraft = true;
       addScore(GATHER.discoveryBonus, state.player.x, state.player.y - 30);
       pushToast(`First craft! +${GATHER.discoveryBonus}`, 'info');
     }
-    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv', mothwing: 'Mothwing Cloak', lamp: 'Lure Lamp' };
+    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv', mothwing: 'Mothwing Cloak', lamp: 'Lure Lamp', plate: 'Stoneback Plate', charm: "Hunter's Charm", boots: 'Boarhide Boots' };
     pushToast(`${names[kind]} crafted.`, 'goal');
     return { result: 'crafted', events };
   }
@@ -1556,21 +1852,39 @@ export function createWorld(seed) {
 
   function cookMeal() {
     if (!nearStructure('campfire', PLAYER.cookRange)) return { result: 'need-fire', events: 0 };
+    // Herbalist (G3): cooked meals pay +20% on hunger, health and sanity.
+    const mult = state.talents.herbalist ? TALENTS.herbalist.mealMult : 1;
+    const meal = (hunger, health, sanity) => ({
+      hunger: Math.round(hunger * mult),
+      health: Math.round(health * mult),
+      sanity: Math.round(sanity * mult),
+    });
     if (state.inventory.berries >= 2) {
       state.inventory.berries -= 2;
-      state.meters.hunger = clamp(state.meters.hunger + METERS.mealHunger, 0, METERS.max);
-      state.meters.health = clamp(state.meters.health + METERS.mealHealth, 0, state.maxHp);
-      state.meters.sanity = clamp(state.meters.sanity + METERS.mealSanity, 0, METERS.max);
+      const m = meal(METERS.mealHunger, METERS.mealHealth, METERS.mealSanity);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
+      state.meters.sanity = clamp(state.meters.sanity + m.sanity, 0, METERS.max);
       addScore(5, state.player.x, state.player.y - 30);
-      pushToast('Cooked meal! +80 hunger, +12 health, +12 sanity.', 'info');
+      pushToast(`Cooked meal! +${m.hunger} hunger, +${m.health} health, +${m.sanity} sanity.`, 'info');
       return { result: 'cooked', events: 0 };
     }
     if (state.inventory.meat >= 1) {
       state.inventory.meat -= 1;
-      state.meters.hunger = clamp(state.meters.hunger + METERS.meatHunger, 0, METERS.max);
-      state.meters.health = clamp(state.meters.health + METERS.meatHealth, 0, state.maxHp);
+      const m = meal(METERS.meatHunger, METERS.meatHealth, 0);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
       addScore(5, state.player.x, state.player.y - 30);
-      pushToast('Cooked boar meat! +100 hunger, +8 health.', 'info');
+      pushToast(`Cooked boar meat! +${m.hunger} hunger, +${m.health} health.`, 'info');
+      return { result: 'cooked', events: 0 };
+    }
+    if (state.inventory.crabmeat >= 1) {
+      state.inventory.crabmeat -= 1;
+      const m = meal(METERS.crabmeatHunger, METERS.crabmeatHealth, 0);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast(`Cooked crab meat! +${m.hunger} hunger, +${m.health} health.`, 'info');
       return { result: 'cooked', events: 0 };
     }
     return { result: 'need-berries', events: 0 };
@@ -1595,6 +1909,15 @@ export function createWorld(seed) {
       state.inventory.wisp -= 1;
       state.meters.ember = clamp(state.meters.ember + METERS.wispEmber, 0, METERS.max);
       pushToast('Wisp-light feeds the Ember! +15', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    // A glowshroom feeds the Ember +8 — the use path for the mimic's
+    // drop (its other use is the Hunter's Charm's fang, not the shroom):
+    // Q spends it when there is no wood, glowdust or wisp-light left.
+    if (state.inventory.shroom >= 1) {
+      state.inventory.shroom -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.shroomEmber, 0, METERS.max);
+      pushToast('Glowshroom feeds the Ember! +8', 'info');
       return { result: 'fed', events: completeGoal('feed') };
     }
     return { result: 'need-wood', events: 0 };
@@ -1787,7 +2110,8 @@ export function createWorld(seed) {
     player.moving = !!moving;
     if (moving) {
       const sprinting = !!move.sprint && state.meters.stamina > 0;
-      const speed = sprinting ? PLAYER.sprintSpeed : PLAYER.speed;
+      // Boarhide Boots +25, Stoneback Plate -10 (sprint is a burst).
+      const speed = sprinting ? PLAYER.sprintSpeed : playerWalkSpeed();
       player.sprinting = sprinting;
       player.x += move.x * speed * dt;
       player.y += move.y * speed * dt;
@@ -1900,6 +2224,21 @@ export function createWorld(seed) {
           spawnWildwoodAmbient('spitter');
         }
       }
+
+      // -- day-3 Deep Isle directors: crabs and mimics, by day only.
+      // They persist into the night, and the Ember Torch is the gate —
+      // without it the Deep Isle drains the Ember 1.5x. Day 1-2 stay
+      // untouched, so night 2 stays winnable.
+      if (state.day >= 3 && state.phase === 'day') {
+        if (state.elapsed >= state.nextCrabAt) {
+          state.nextCrabAt = state.elapsed + 50 + rng() * 30;
+          spawnDeepAmbient('crab');
+        }
+        if (state.elapsed >= state.nextMimicAt) {
+          state.nextMimicAt = state.elapsed + 50 + rng() * 30;
+          spawnDeepAmbient('mimic');
+        }
+      }
     }
 
     // -- wolves --
@@ -1948,7 +2287,7 @@ export function createWorld(seed) {
     // Ember light pool: torch +40, the Lure Lamp +40% more, and the
     // Mothwing Cloak widens it 10% at night (night vision) — capped at 300.
     let light = 90 + state.meters.ember * 1.5 + (state.tools.torch ? 40 : 0);
-    if (state.tools.lamp) light *= LAMP.lightMult;
+    if (hasAccessory('lamp')) light *= LAMP.lightMult;
     if (state.armour === 'mothwing' && state.isNight) light *= ARMOUR.mothwing.nightVision;
     state.lightRadius = Math.min(300, light);
     state.summary = {

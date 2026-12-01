@@ -137,6 +137,20 @@ function nearestHostile(w) {
   return best ? { wolf: best, d: bestD } : null;
 }
 
+/** Nearest hostile of one kind (a Spitter shelling from range is the
+ *  threat even when another monster is nearer). */
+function nearestOfKind(w, kind) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const wolf of w.state.wolves) {
+    if (wolf.tamed || wolf.kind !== kind) continue;
+    const d = dist(p.x, p.y, wolf.x, wolf.y);
+    if (d < bestD) { bestD = d; best = wolf; }
+  }
+  return best ? { wolf: best, d: bestD } : null;
+}
+
 // ---- Scenario S1: fully passive AFK -----------------------------------------
 function scenarioPassive(seed) {
   const { w, log, bad } = run(seed, null, 700);
@@ -292,6 +306,17 @@ function makeWinBot() {
         w.tryCraft('bow');
       }
     }
+    // A Spitter shelling from 220-300 px is the threat even when a wolf
+    // or a burrowed lurker is nearer: left alone it bleeds the keeper out
+    // by the fire, one 6-damage shot every 2.5 s. The bow answers it.
+    const spitterFar = nearestOfKind(w, 'spitter');
+    if (spitterFar && s.tools.bow && spitterFar.d > 140 && spitterFar.d <= 320 && s.weapon !== 'bow') {
+      let closeThreat = false;
+      for (const wolf of s.wolves) {
+        if (!wolf.tamed && dist(p.x, p.y, wolf.x, wolf.y) <= 140) { closeThreat = true; break; }
+      }
+      if (!closeThreat) w.tryCraft('bow');
+    }
 
     // Fight back whenever a wolf is on top of us, day or night. Only
     // ordinary wolves can be befriended — boars, moths, lurkers and
@@ -304,6 +329,10 @@ function makeWinBot() {
     if (hostile && s.weapon === 'bow' && hostile.d > 135 && hostile.d <= 320
       && (hostile.wolf.kind === 'spitter' || hostile.wolf.kind === 'moth')) {
       w.clickAt(hostile.wolf.x, hostile.wolf.y);
+    }
+    // ... and the same for a Spitter that is not the nearest hostile.
+    if (spitterFar && s.weapon === 'bow' && spitterFar.d > 135 && spitterFar.d <= 320) {
+      w.clickAt(spitterFar.wolf.x, spitterFar.wolf.y);
     }
 
     // Step out of a poison cloud instead of standing in it — after the
