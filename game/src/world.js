@@ -1006,6 +1006,9 @@ export function createWorld(seed) {
 
   /** Fire ring shrinks as the Ember starves: 240 px at Ember >= 50, 160 below 50, 120 below 25. */
   function fireRing() {
+    // P1-1: in the final wave the ring is 120 at any Ember — the pack
+    // presses the fire instead of circling it while the keeper waits.
+    if (state.finalWave) return 120;
     const e = state.meters.ember;
     return e >= 50 ? WOLF.fireKeepAway : e >= 25 ? 160 : 120;
   }

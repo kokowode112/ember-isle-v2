@@ -1058,6 +1058,21 @@ test('fire keep-away ring shrinks as the Ember starves', () => {
   assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135, `ring at Ember 20 should be 120, wolf at ${dFire(wolf)}`);
 });
 
+test('P1-1: in the final wave the fire ring is 120 even with a full Ember', () => {
+  const world = createWorld(59);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  state.finalWave = true;
+  state.meters.ember = 80; // full Ember would hold the 240 ring on a normal night
+  const dFire = (w) => Math.hypot(w.x - state.player.x, w.y - state.player.y);
+  const wolf = world.spawnWolf('wolf', state.player.x + 300, state.player.y, { mode: 'chase', wave: true });
+  stepSeconds(world, 3);
+  assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135,
+    `final-wave ring should be 120, wolf at ${dFire(wolf)}`);
+});
+
 test('signal fire built at night brings the final wave at once', () => {
   const world = createWorld(43);
   const { state } = world;
