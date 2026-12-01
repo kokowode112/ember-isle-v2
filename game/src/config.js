@@ -14,6 +14,14 @@ export const FIELD = { width: 1280, height: 720 };
 /** Island geometry, in ground-plane units. */
 export const ISLAND = { size: 3400, centre: 1700, edge: 1630 };
 
+/** Spawn point: the west beach, where the keeper washes ashore. */
+export const SPAWN = { x: 300, y: 1700 };
+
+/** The west beach: a sand band on the island's western shore, where the
+ *  sea meets the land. angle = due west (radians), halfAngle = how wide
+ *  the beach sector opens, depth = how far inland the sand reaches. */
+export const BEACH = { angle: Math.PI, halfAngle: 1.0, depth: 240 };
+
 /** Zone radii from the island centre: Meadow < meadow, Wildwood < wildwood, else Deep Isle. */
 export const ZONES = { meadow: 740, wildwood: 1350 };
 

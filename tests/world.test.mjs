@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, EVENT_OVER } from '../game/src/world.js';
 import { nextUndoneGoal, zoneAt } from '../game/src/world.js';
-import { ISLAND, STEP } from '../game/src/config.js';
+import { ISLAND, SPAWN, STEP } from '../game/src/config.js';
 
 const C = ISLAND.centre; // island centre: 1700 on the 3400 map
 
@@ -21,14 +21,27 @@ function fireAt(world, x, y) {
   return world.stagePlace('campfire', x, y);
 }
 
+function nearestNodeOf(state, kind) {
+  let best = null;
+  let bestD = Infinity;
+  for (const n of state.nodes) {
+    if (n.kind !== kind) continue;
+    const d = Math.hypot(n.x - state.player.x, n.y - state.player.y);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  return best;
+}
+
 test('night-1 campfire repel ring: wolves at 150px and 230px turn away, one at 400px never enters', () => {
   const world = createWorld(1);
   world.stageSetTime(120); // night
-  fireAt(world, C, C); // lit campfire at the keeper's feet (the keeper spawns at the centre)
-  const near = world.spawnWolf('wolf', C + 150, C, { mode: 'chase', wave: true });
-  const mid = world.spawnWolf('wolf', C + 230, C, { mode: 'chase', wave: true });
-  const far = world.spawnWolf('wolf', C + 400, C, { mode: 'chase', wave: true });
-  const d0 = (w) => Math.hypot(w.x - C, w.y - C);
+  const px = world.state.player.x; // the keeper spawns on the west beach
+  const py = world.state.player.y;
+  fireAt(world, px, py); // lit campfire at the keeper's feet
+  const near = world.spawnWolf('wolf', px + 150, py, { mode: 'chase', wave: true });
+  const mid = world.spawnWolf('wolf', px + 230, py, { mode: 'chase', wave: true });
+  const far = world.spawnWolf('wolf', px + 400, py, { mode: 'chase', wave: true });
+  const d0 = (w) => Math.hypot(w.x - px, w.y - py);
   assert.equal(Math.round(d0(near)), 150);
   assert.equal(Math.round(d0(mid)), 230);
   assert.equal(Math.round(d0(far)), 400);
@@ -54,14 +67,14 @@ test('gather yields, zone bonus, regrow, build and craft costs', () => {
   state.nextEventAt = 1e9; // silence the event director for clean gather rates
 
   // The guaranteed tree next to spawn: 1 wood in the Meadow.
-  const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > C);
+  const tree = nearestNodeOf(state, 'tree');
   assert.equal(world.tryGatherAt(tree.x, tree.y).result, 'gathered');
   assert.equal(state.inventory.wood, 1);
   assert.equal(state.woodGathered, 1);
   assert.equal(tree.alive, false);
 
   // Gather is on a 0.45 s cooldown.
-  const rock = state.nodes.find((n) => n.kind === 'rock' && n.x < C);
+  const rock = nearestNodeOf(state, 'rock');
   assert.equal(world.tryGatherAt(rock.x, rock.y).result, 'cooldown');
   stepSeconds(world, 0.5);
   assert.equal(world.tryGatherAt(rock.x, rock.y).result, 'gathered');
@@ -288,7 +301,7 @@ test('determinism: two runs with the same seed and inputs are identical', () => 
     const world = createWorld(42);
     const { state } = world;
     stepSeconds(world, 2, { x: 1, y: 0, sprint: false });
-    const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > C);
+    const tree = nearestNodeOf(state, 'tree');
     world.clickAt(tree.x, tree.y);
     stepSeconds(world, 2, { x: 0, y: 1, sprint: true });
     world.stageGive({ wood: 10, stone: 10, berries: 4, fibre: 6 });
@@ -312,9 +325,9 @@ test('gathering streaks pay +5 every 3rd gather and reset after a 10 s gap', () 
   const world = createWorld(12);
   const { state } = world;
   state.nextEventAt = 1e9; // silence the event director
-  const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > C);
-  const rock = state.nodes.find((n) => n.kind === 'rock' && n.x < C);
-  const bush = state.nodes.find((n) => n.kind === 'bush' && n.x > C);
+  const tree = nearestNodeOf(state, 'tree');
+  const rock = nearestNodeOf(state, 'rock');
+  const bush = nearestNodeOf(state, 'bush');
 
   assert.equal(world.tryGatherAt(tree.x, tree.y).result, 'gathered');
   assert.equal(state.streak, 1);
@@ -432,9 +445,9 @@ test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores 
   // The Alpha hunts straight through firelight: it closes inside the 240 px
   // ring and bites the keeper standing at the fire.
   world.reset();
-  world.stagePlace('campfire', C, C);
-  const lone = world.spawnWolf('alpha', C + 150, C, { mode: 'chase', wave: true });
-  const dFire = () => Math.hypot(lone.x - C, lone.y - C);
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  const lone = world.spawnWolf('alpha', state.player.x + 150, state.player.y, { mode: 'chase', wave: true });
+  const dFire = () => Math.hypot(lone.x - state.player.x, lone.y - state.player.y);
   assert.equal(Math.round(dFire()), 150);
   const healthBefore = state.meters.health;
   stepSeconds(world, 2);
@@ -668,7 +681,7 @@ test('render contract: the state carries every field render.js reads, in its uni
 
   // Gathered nodes hide (active false) and regrow visible again.
   // (Rewind the clock so the 120 s regrow wait stays in daylight.)
-  const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > C);
+  const tree = nearestNodeOf(state, 'tree');
   world.tryGatherAt(tree.x, tree.y);
   assert.equal(tree.alive, false);
   assert.equal(tree.active, false);
@@ -969,26 +982,26 @@ test('fire keep-away ring shrinks as the Ember starves', () => {
   const { state } = world;
   state.nextEventAt = 1e9;
   world.stageSetTime(120); // night
-  world.stagePlace('campfire', C, C);
-  const dFire = (w) => Math.hypot(w.x - C, w.y - C);
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  const dFire = (w) => Math.hypot(w.x - state.player.x, w.y - state.player.y);
 
   // Ember >= 50: the full 240 px ring.
   state.meters.ember = 80;
-  const wolf = world.spawnWolf('wolf', C + 300, C, { mode: 'chase', wave: true });
+  const wolf = world.spawnWolf('wolf', state.player.x + 300, state.player.y, { mode: 'chase', wave: true });
   stepSeconds(world, 3);
   assert.ok(dFire(wolf) >= 239, `ring at Ember 80 should be 240, wolf at ${dFire(wolf)}`);
 
   // Ember 25-49: the ring shrinks to 160.
   state.meters.ember = 40;
-  wolf.x = C + 300;
-  wolf.y = C;
+  wolf.x = state.player.x + 300;
+  wolf.y = state.player.y;
   stepSeconds(world, 3);
   assert.ok(dFire(wolf) >= 159 && dFire(wolf) <= 175, `ring at Ember 40 should be 160, wolf at ${dFire(wolf)}`);
 
   // Ember < 25: the ring shrinks to 120.
   state.meters.ember = 20;
-  wolf.x = C + 200;
-  wolf.y = C;
+  wolf.x = state.player.x + 200;
+  wolf.y = state.player.y;
   stepSeconds(world, 3);
   assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135, `ring at Ember 20 should be 120, wolf at ${dFire(wolf)}`);
 });
@@ -1044,7 +1057,7 @@ test('reading a memory stone opens the stone panel (and it waits, it is not a to
 test('a click beyond gather range marks the target too-far (ring state, then expiry)', () => {
   const world = createWorld(11);
   const { state } = world;
-  const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > C);
+  const tree = nearestNodeOf(state, 'tree');
   state.player.x = tree.x - 500;
   state.player.y = tree.y;
   const r = world.clickAt(tree.x, tree.y);
@@ -1075,11 +1088,11 @@ test('boar: paws the ground 0.8 s, charges, and stuns on a tree', () => {
   const { state } = world;
   state.nextEventAt = 1e9;
   world.stageSetTime(10); // day
-  // The guaranteed tree at (1795, 1660); boar 300 px west of it, keeper
-  // 255 px east of the boar (inside the 260 px sense range).
-  const boar = world.spawnWolf('boar', 1495, 1660, { mode: 'wander' });
-  state.player.x = 1750;
-  state.player.y = 1660;
+  // The guaranteed tree at (SPAWN + 95, -40) on the beach; boar 300 px
+  // west of it, keeper 255 px east of the boar (inside the 260 px sense range).
+  const boar = world.spawnWolf('boar', SPAWN.x - 205, SPAWN.y - 40, { mode: 'wander' });
+  state.player.x = SPAWN.x + 50;
+  state.player.y = SPAWN.y - 40;
   assert.equal(boar.hp, 90);
   assert.equal(boar.mode, 'wander');
 
@@ -1089,8 +1102,8 @@ test('boar: paws the ground 0.8 s, charges, and stuns on a tree', () => {
   assert.equal(boar.mode, 'charge', 'after the 0.8 s telegraph the boar charges');
 
   // The keeper steps aside (north) so the locked charge runs into the tree.
-  state.player.x = C;
-  state.player.y = C - 300;
+  state.player.x = SPAWN.x + 50;
+  state.player.y = SPAWN.y - 340;
   stepSeconds(world, 1.5);
   assert.equal(boar.mode, 'stun', 'a charge into a tree should stun the boar');
   assert.ok(boar.stunT > 0 && boar.stunT <= 1.5);
@@ -1153,14 +1166,14 @@ test('moth swarm spawns near firelight at dusk and dives to peck', () => {
   const world = createWorld(63);
   const { state } = world;
   state.nextEventAt = 1e9;
-  world.stagePlace('campfire', C, C); // lit fire at the keeper's feet
+  world.stagePlace('campfire', state.player.x, state.player.y); // lit fire at the keeper's feet
   world.stageSetTime(79); // one second before dusk
   stepSeconds(world, 2); // dusk: the night-1 wave spawns
   const moths = state.wolves.filter((w) => w.kind === 'moth');
   assert.equal(moths.length, 2, 'night 1 brings a small moth swarm, not a full one');
   for (const m of moths) {
     assert.equal(m.hp, 8);
-    const dFire = Math.hypot(m.x - C, m.y - C);
+    const dFire = Math.hypot(m.x - state.player.x, m.y - state.player.y);
     assert.ok(dFire <= 300, `moth should spawn within 300 px of the fire, at ${dFire}`);
   }
 
@@ -1577,7 +1590,7 @@ test('talent effects: Sharp Edge +8 on every weapon, Keen Eye +1 gather yield', 
   const s2 = world2.state;
   s2.talentPoints = 1;
   assert.equal(world2.buyTalent('keen').result, 'bought');
-  const tree = s2.nodes.find((n) => n.kind === 'tree' && n.x > C);
+  const tree = nearestNodeOf(s2, 'tree');
   assert.equal(world2.tryGatherAt(tree.x, tree.y).result, 'gathered');
   assert.equal(s2.inventory.wood, 2, '1 base + 1 Keen Eye');
 });
@@ -2358,6 +2371,10 @@ test('hollow warden: a keeper who steps off the fire-line dodges it, and fleeing
   state.meters.sanity = 0;
   state.meters.health = 100;
   const warden = world.spawnWolf('warden', state.player.x + 200, state.player.y, { mode: 'chase' });
+  // The test warden's home sits 300 px away: the walk home takes ~2 s,
+  // long enough to observe 'return', short enough for the 12 s wait.
+  warden.homeX = warden.x + 300;
+  warden.homeY = warden.y;
   warden.firelineT = 0;
   stepSeconds(world, 0.2);
   assert.equal(warden.mode, 'fireline');
@@ -2842,4 +2859,76 @@ test('healing salve: bench-crafted from 2 herbs, heals 30 on R (36 with Herbalis
   s2.meters.health = 50;
   assert.equal(world2.useSalve().result, 'used');
   assert.equal(s2.meters.health, 86, '30 x 1.2 = 36');
+});
+
+// ---- Batch G: the sea — west beach, spawn ashore, beachcombing ----
+
+test('the keeper washes ashore on the west beach: spawn is sand, meadow zone', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  assert.equal(state.player.x, SPAWN.x);
+  assert.equal(state.player.y, SPAWN.y);
+  const dCentre = Math.hypot(state.player.x - C, state.player.y - C);
+  assert.ok(dCentre > 1300 && dCentre < 1630, `spawn should sit on the western shore, at ${dCentre} px from the centre`);
+  assert.equal(zoneAt(state.player.x, state.player.y), 'meadow', 'the beach reads as meadow, not deep');
+  assert.equal(state.zone, 'meadow');
+  // The first stone stands by the spawn, as before — the hook survives the move.
+  const stone0 = state.stones[0];
+  assert.equal(Math.round(Math.hypot(stone0.x - SPAWN.x, stone0.y - SPAWN.y)), 153);
+});
+
+test('beachcombing: seashells and shore crabs scatter on the west beach, and they gather', () => {
+  for (const seed of [1, 2, 3]) {
+    const world = createWorld(seed);
+    const { state } = world;
+    const shells = state.nodes.filter((n) => n.kind === 'seashell');
+    const crabs = state.nodes.filter((n) => n.kind === 'shorecrab');
+    assert.ok(shells.length >= 8, `seed ${seed}: should scatter ~10 seashells, got ${shells.length}`);
+    assert.ok(crabs.length >= 3, `seed ${seed}: should scatter ~5 shore crabs, got ${crabs.length}`);
+    for (const n of [...shells, ...crabs]) {
+      const a = Math.atan2(n.y - C, n.x - C);
+      assert.ok(Math.abs(Math.abs(a) - Math.PI) < 0.8, `seed ${seed}: beach pickup at angle ${a} should be on the west sand`);
+      assert.equal(zoneAt(n.x, n.y), 'meadow', 'beach pickups sit in the meadow, not the deep');
+    }
+    // A seashell gathers into a shell plate; a shore crab into crab meat.
+    const shell = shells[0];
+    state.player.x = shell.x - 50;
+    state.player.y = shell.y;
+    assert.equal(world.tryGatherAt(shell.x, shell.y).result, 'gathered');
+    assert.equal(state.inventory.shell, 1, 'a seashell is a shell plate');
+    const crab = crabs[0];
+    state.player.x = crab.x - 50;
+    state.player.y = crab.y;
+    state.player.gatherT = 0;
+    assert.equal(world.tryGatherAt(crab.x, crab.y).result, 'gathered');
+    assert.equal(state.inventory.crabmeat, 1, 'a shore crab is crab meat');
+  }
+});
+
+test('the beach reads as meadow, not deep: no deep ember drain at spawn', () => {
+  const world = createWorld(21);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // Night on the beach: the plain night drain, not the Deep Isle rate.
+  world.stageSetTime(120);
+  state.meters.ember = 80;
+  stepSeconds(world, 10);
+  const beachDrop = 80 - state.meters.ember;
+  assert.ok(beachDrop > 4.5 && beachDrop < 6.5, `beach night drain should be ~5.5, got ${beachDrop}`);
+  // The same night in the Deep Isle (east): 1.5x faster.
+  state.player.x = C + 1500;
+  state.player.y = C;
+  state.meters.ember = 80;
+  stepSeconds(world, 10);
+  const deepDrop = 80 - state.meters.ember;
+  assert.ok(deepDrop > beachDrop + 2, `deep drain ${deepDrop} should exceed beach drain ${beachDrop}`);
+});
+
+test('ember crystals never grow on the beach', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const world = createWorld(seed);
+    for (const c of world.state.nodes.filter((n) => n.kind === 'crystal')) {
+      assert.equal(zoneAt(c.x, c.y), 'deep', `seed ${seed}: a crystal at (${Math.round(c.x)}, ${Math.round(c.y)}) must stay in the Deep Isle`);
+    }
+  }
 });

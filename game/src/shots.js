@@ -267,9 +267,9 @@ export function stageShot(name, world) {
   state.ui.showGoals = false;
   state.ui.showInventory = false;
   state.ui.largeMap = false;
-  // Wake spot: Wildwood edge by the eastern shore, zoomed out, so the sea,
-  // foam and stars are in frame — the island centre shows none.
-  state.player.x = ISLAND.cx + 1150;
+  // Wake spot: the west beach, where the keeper washes ashore — sand,
+  // surf and the open sea in frame, zoomed out.
+  state.player.x = ISLAND.cx - 1400;
   state.player.y = ISLAND.cy;
   state.shotZoom = 0.7;
   state.player.facing = 1;

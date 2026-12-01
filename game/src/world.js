@@ -18,7 +18,7 @@
 // talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist,secondwind,bane,masterkeeper}, talentPanel, clouds [{x,y,t,dur}],
 // shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
 // wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), lastStandUses,
-// nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal',x,y,
+// nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal'|'seashell'|'shorecrab',x,y,
 // alive,active,regrowT,variant,species,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
@@ -47,8 +47,8 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  ARMOUR, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
-  PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
+  ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, SPAWN, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
 
@@ -74,6 +74,13 @@ export function zoneAt(x, y) {
   const r = dist(x, y, ISLAND.centre, ISLAND.centre);
   if (r < ZONES.meadow) return 'meadow';
   if (r < ZONES.wildwood) return 'wildwood';
+  // The west beach reads as meadow whatever its radius: the keeper
+  // washes ashore on sand, not into the Deep Isle — no deep drain,
+  // no deep warning at spawn, and the sand blends into the grass.
+  if (r > ZONES.wildwood) {
+    const a = Math.atan2(y - ISLAND.centre, x - ISLAND.centre);
+    if (Math.abs(Math.abs(a) - BEACH.angle) < BEACH.halfAngle) return 'meadow';
+  }
   return 'deep';
 }
 
@@ -102,12 +109,14 @@ export function createWorld(seed) {
   const state = {};
 
   // -- island generation (seeded) --
-  function scatterNodes(kind, count, minR, maxR) {
+  function scatterNodes(kind, count, minR, maxR, angleCentre, angleSpread) {
     const placed = [];
     let guard = 0;
     while (placed.length < count && guard < count * 40) {
       guard += 1;
-      const angle = rng() * Math.PI * 2;
+      const angle = angleCentre === undefined
+        ? rng() * Math.PI * 2
+        : angleCentre + (rng() * 2 - 1) * angleSpread;
       const radius = minR + rng() * (maxR - minR);
       const x = ISLAND.centre + Math.cos(angle) * radius;
       const y = ISLAND.centre + Math.sin(angle) * radius;
@@ -130,12 +139,12 @@ export function createWorld(seed) {
     rng = createRandom(seed);
     nextWolfId = 1;
     const nodes = [];
-    nodes.push({ kind: 'tree', x: ISLAND.centre + 95, y: ISLAND.centre - 40, alive: true, active: true, regrowT: 0, variant: 0, species: 'broadleaf' });
-    nodes.push({ kind: 'rock', x: ISLAND.centre - 90, y: ISLAND.centre + 55, alive: true, active: true, regrowT: 0, variant: 1 });
-    nodes.push({ kind: 'bush', x: ISLAND.centre + 70, y: ISLAND.centre + 95, alive: true, active: true, regrowT: 0, variant: 2 });
+    nodes.push({ kind: 'tree', x: SPAWN.x + 95, y: SPAWN.y - 40, alive: true, active: true, regrowT: 0, variant: 0, species: 'pine' });
+    nodes.push({ kind: 'rock', x: SPAWN.x - 90, y: SPAWN.y + 55, alive: true, active: true, regrowT: 0, variant: 1 });
+    nodes.push({ kind: 'bush', x: SPAWN.x + 70, y: SPAWN.y + 95, alive: true, active: true, regrowT: 0, variant: 2 });
     // Stones live in state.nodes too (same objects as state.stones).
     const stones = [{
-      kind: 'stone', index: 0, x: ISLAND.centre + 150, y: ISLAND.centre + 30,
+      kind: 'stone', index: 0, x: SPAWN.x + 150, y: SPAWN.y + 30,
       text: STONE_TEXTS[0], read: false, alive: true, active: true, regrowT: 0, variant: 0,
     }];
     const stoneRadii = [540, 790, 1080, 1330];
@@ -160,7 +169,12 @@ export function createWorld(seed) {
     // Wildwood); ember crystals grow only in the Deep Isle, rare.
     state.nodes.push(...scatterNodes('herb', 14, 150, 720));
     state.nodes.push(...scatterNodes('herb', 4, 760, 1300));
-    state.nodes.push(...scatterNodes('crystal', 6, 1400, 1600));
+    // Ember crystals never grow on the beach: the eastern 240 degrees
+    // of the Deep Isle ring only, clear of the west sand.
+    state.nodes.push(...scatterNodes('crystal', 6, 1400, 1600, 0, 2.1));
+    // Beachcombing: seashells and shore crabs on the west sand, by the spawn.
+    state.nodes.push(...scatterNodes('seashell', 10, 1450, 1600, BEACH.angle, 0.7));
+    state.nodes.push(...scatterNodes('shorecrab', 5, 1450, 1600, BEACH.angle, 0.7));
 
     const starter = STARTER_QUEST.map((s) => ({ id: s.id, label: s.label, done: false }));
     return {
@@ -176,7 +190,7 @@ export function createWorld(seed) {
       night: false,
       nightsSurvived: 0,
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
-      player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
+      player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
       inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0 },
       tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false },
@@ -1776,6 +1790,12 @@ export function createWorld(seed) {
       state.inventory.herb += GATHER.herbHerb + keen;
     } else if (node.kind === 'crystal') {
       state.inventory.shard += GATHER.crystalShard + bonus + keen;
+    } else if (node.kind === 'seashell') {
+      // Beachcombing: a shell is a shell plate for the Stoneback Plate —
+      // no Deep Isle bonus, the beach is meadow.
+      state.inventory.shell += 1 + keen;
+    } else if (node.kind === 'shorecrab') {
+      state.inventory.crabmeat += 1 + keen;
     } else {
       state.inventory.berries += GATHER.bushBerries + bonus + keen;
       state.inventory.fibre += GATHER.bushFibre;
@@ -1812,6 +1832,16 @@ export function createWorld(seed) {
       state.discoveredHerb = true;
       addScore(GATHER.discoveryBonus, node.x, node.y - 20);
       pushToast(`First herbs! +${GATHER.discoveryBonus} — the bench brews them into a Healing Salve.`, 'info');
+    }
+    if (node.kind === 'seashell' && !state.discoveredShell) {
+      state.discoveredShell = true;
+      addScore(GATHER.discoveryBonus, node.x, node.y - 20);
+      pushToast(`First seashell! +${GATHER.discoveryBonus} — shell plates for the Stoneback Plate, no crab hunt needed.`, 'info');
+    }
+    if (node.kind === 'shorecrab' && !state.discoveredShorecrab) {
+      state.discoveredShorecrab = true;
+      addScore(GATHER.discoveryBonus, node.x, node.y - 20);
+      pushToast(`First shore crab! +${GATHER.discoveryBonus} — crab meat, ready for the campfire.`, 'info');
     }
     if (node.kind === 'crystal' && !state.discoveredCrystal) {
       state.discoveredCrystal = true;
@@ -1866,7 +1896,7 @@ export function createWorld(seed) {
       pushToast("All five memories! The keeper's blessing: Ember burns slower. +50", 'goal');
       // The Memory Compass appears at the spawn point (the island centre).
       if (!state.compassSpot) {
-        state.compassSpot = { x: ISLAND.centre, y: ISLAND.centre, taken: false };
+        state.compassSpot = { x: SPAWN.x, y: SPAWN.y, taken: false };
         pushToast('Something glints at the spawn point — a Memory Compass!', 'goal');
       }
     }

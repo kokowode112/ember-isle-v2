@@ -86,6 +86,8 @@ export function zoneAt(x, y, island) {
   const d = M.sqrt(dx * dx + dy * dy);
   if (d < island.meadowR) return 'meadow';
   if (d < island.wildwoodR) return 'wildwood';
+  // The west beach reads as meadow whatever its radius (world.js zoneAt).
+  if (d > island.wildwoodR && M.abs(M.abs(M.atan2(dy, dx)) - M.PI) < 1.0) return 'meadow';
   return 'deep';
 }
 
@@ -408,12 +410,24 @@ export function createRenderer(canvas) {
         const pal = ZONE[zone];
         const v = hash2(tx, ty, seed);
         const shore = dist > island.radius - TILE * 0.9;
+        // The west beach: a sand band 120-240 px deep on the western
+        // shore, its inner edge wavy (hash noise) so the sand melts
+        // into the grass instead of cutting it.
+        const westDist = M.abs(M.abs(M.atan2(dy, dx)) - M.PI);
+        const beachEdge = island.radius - 240 + hash2(tx, ty, seed + 7) * 120;
+        const beach = !shore && dist > beachEdge && westDist < 1.0;
         // One base tone per zone; faint washes only, no grid. Slightly
         // oversized so antialiased edges overlap: no dark seams.
         diamondPath(s.x, s.y, TILE + 1, TILE / 2 + 0.5);
-        fill(shore ? SEA.sand : pal.base);
+        fill(shore || beach ? SEA.sand : pal.base);
         ctx.fill();
-        if (!shore) {
+        if (beach) {
+          ctx.globalAlpha = 0.06;
+          fill('#b8a06a');
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        if (!shore && !beach) {
           const p = hash2(tx >> 1, ty >> 1, seed);
           ctx.globalAlpha = v > 0.6 ? 0.05 : 0.04;
           fill(v > 0.6 ? pal.light : pal.dark);
@@ -423,7 +437,7 @@ export function createRenderer(canvas) {
           ctx.fill();
           ctx.globalAlpha = 1;
         }
-        drawTileDecor(s.x, s.y, tx, ty, zone, seed, shore);
+        drawTileDecor(s.x, s.y, tx, ty, zone, seed, shore || beach);
       }
     }
     fill('rgba(220, 235, 245, 0.35)');
@@ -436,6 +450,18 @@ export function createRenderer(canvas) {
       const s = worldToScreen(wx, wy);
       if (s.x < 0 || s.x > W || s.y < 0 || s.y > H) continue;
       rect(s.x - 6, s.y - 1, 12, 2);
+    }
+    // The beach surf: a second, denser foam line lapping the west sand,
+    // its dashes drifting along the shore with the clock.
+    fill('rgba(240, 244, 248, 0.5)');
+    for (let i = 0; i < 8; i += 1) {
+      const a = M.PI + (hash2(i, foamPhase, seed + 11) - 0.5) * 1.8;
+      const r = island.radius + 2 + ((clock * 6 + i * 23) % 14);
+      const wx = island.cx + M.cos(a) * r;
+      const wy = island.cy + M.sin(a) * r;
+      const s = worldToScreen(wx, wy);
+      if (s.x < 0 || s.x > W || s.y < 0 || s.y > H) continue;
+      rect(s.x - 8, s.y - 1, 16, 2);
     }
   }
 
@@ -843,6 +869,53 @@ export function createRenderer(canvas) {
     fill('#f2e394');
     rect(sx - 1, sy - 13, 2, 2);
     ctx.globalAlpha = 1;
+  }
+
+  /** A seashell on the sand: a pale fan with pink ribs. */
+  function drawSeashell(sx, sy, variant) {
+    groundShadow(sx, sy, 9);
+    fill('#e8dcc0');
+    ctx.beginPath();
+    ctx.moveTo(sx - 8, sy);
+    ctx.lineTo(sx - 4, sy - 8);
+    ctx.lineTo(sx + 4, sy - 8);
+    ctx.lineTo(sx + 8, sy);
+    ctx.closePath();
+    ctx.fill();
+    fill('#f2e8d0');
+    ctx.beginPath();
+    ctx.moveTo(sx - 6, sy - 1);
+    ctx.lineTo(sx - 3, sy - 7);
+    ctx.lineTo(sx + 3, sy - 7);
+    ctx.lineTo(sx + 6, sy - 1);
+    ctx.closePath();
+    ctx.fill();
+    fill(variant === 1 ? '#e88bb0' : variant === 2 ? '#f2a541' : '#d98a7a');
+    rect(sx - 5, sy - 6, 2, 5);
+    rect(sx - 1, sy - 7, 2, 6);
+    rect(sx + 3, sy - 6, 2, 5);
+  }
+
+  /** A shore crab, side-stepping on the sand: small, quick, dinner. */
+  function drawShorecrab(sx, sy, variant) {
+    groundShadow(sx, sy, 11);
+    const scuttle = M.sin(clock * 3 + sx * 0.2) * 2;
+    fill('#c96a4a');
+    ctx.beginPath();
+    ctx.ellipse(sx + scuttle, sy - 6, 9, 6, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#e88a62');
+    ctx.beginPath();
+    ctx.ellipse(sx + scuttle, sy - 8, 6, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#8a3a28');
+    rect(sx + scuttle - 8, sy - 10, 2, 2);
+    rect(sx + scuttle + 6, sy - 10, 2, 2);
+    fill('#c96a4a');
+    rect(sx + scuttle - 12, sy - 8, 4, 2);
+    rect(sx + scuttle + 8, sy - 8, 4, 2);
+    rect(sx + scuttle - 11, sy - 3, 3, 2);
+    rect(sx + scuttle + 8, sy - 3, 3, 2);
   }
 
   function drawStone(sx, sy, variant, read, glow) {
@@ -2787,6 +2860,8 @@ export function createRenderer(canvas) {
         else if (ref.kind === 'bush') drawBush(s.x, s.y, variant);
         else if (ref.kind === 'herb') drawHerb(s.x, s.y, variant);
         else if (ref.kind === 'crystal') drawCrystal(s.x, s.y, variant);
+        else if (ref.kind === 'seashell') drawSeashell(s.x, s.y, variant);
+        else if (ref.kind === 'shorecrab') drawShorecrab(s.x, s.y, variant);
       } else if (entry.kind === 'stone') {
         const variant = ref.variant !== undefined
           ? num(ref.variant, 0)
@@ -3897,6 +3972,13 @@ export function createRenderer(canvas) {
     fill(ZONE.meadow.dark);
     ctx.beginPath();
     ctx.arc(cx, cy, island.meadowR * s, 0, M.PI * 2);
+    ctx.fill();
+    // The west beach on the map: a sand crescent along the western rim.
+    fill('#8a7a4a');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, M.PI - 1.0, M.PI + 1.0);
+    ctx.arc(cx, cy, (island.radius - 240) * s, M.PI + 1.0, M.PI - 1.0, true);
+    ctx.closePath();
     ctx.fill();
     // Fog of war: one soft dark disc per unexplored cell, overlapping so
     // the edge reads as a fog boundary rather than a grid.
