@@ -42,9 +42,11 @@ function digest(state) {
 function checkInvariants(w, label) {
   const s = w.state;
   const m = s.meters;
+  const maxHp = s.maxHp || 100;
   for (const k of ['health', 'hunger', 'stamina', 'sanity', 'ember']) {
     const v = m[k];
-    if (!Number.isFinite(v) || v < -0.001 || v > 100.001) return `${label}: meter ${k}=${v}`;
+    const hi = k === 'health' ? maxHp : 100;
+    if (!Number.isFinite(v) || v < -0.001 || v > hi + 0.001) return `${label}: meter ${k}=${v}`;
     if (Number.isNaN(v)) return `${label}: meter ${k} is NaN`;
   }
   const p = s.player;
@@ -204,6 +206,30 @@ function scenarioEmber(seed) {
   return emberMarks;
 }
 
+function nearestCloud(w) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const c of w.state.clouds) {
+    const d = dist(p.x, p.y, c.x, c.y);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best ? { cloud: best, d: bestD } : null;
+}
+
+/** Nearest ordinary wolf still in its dusk stare (standing still, 7 s). */
+function nearestStarer(w) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const wolf of w.state.wolves) {
+    if (wolf.kind !== 'wolf' || wolf.mode !== 'stare') continue;
+    const d = dist(p.x, p.y, wolf.x, wolf.y);
+    if (d < bestD) { bestD = d; best = wolf; }
+  }
+  return best ? { wolf: best, d: bestD } : null;
+}
+
 // ---- Scenario S4: full win-path bot -----------------------------------------
 function makeWinBot() {
   let target = null; // {kind:'node'|'stone'|'fire'|'bench'|'wait', x, y}
@@ -213,10 +239,29 @@ function makeWinBot() {
     const inv = s.inventory;
     if (s.outcome) return { x: 0, y: 0, sprint: false };
 
-    // Eat when hungry, cook when possible.
+    // Spend talent points as they come: Hardy (+20 max HP) first, then
+    // Sharp Edge (+8 attack), then Keen Eye (+1 gather) — Batch 2's
+    // monsters are tuned for a keeper who uses them.
+    if (s.talentPoints > 0) {
+      if (!s.talents.hardy) w.buyTalent('hardy');
+      else if (!s.talents.sharp) w.buyTalent('sharp');
+      else if (!s.talents.keen) w.buyTalent('keen');
+    }
+
+    // (Bow crafting lives in the day-section errands below, after the
+    // cloak: a top-of-bot shortcut here once spent the fibre the cloak
+    // needed, the moment the bot walked within bench range.)
+
+
+    // Eat when hungry, cook when possible — and cook when hurt, too: a meal
+    // heals +12, which is what carries a long night fight at the fire.
     if (s.meters.hunger < 55 && inv.berries >= 1) w.eatBerry();
     const fire = nearestStructure(w, 'campfire');
     if (s.meters.hunger < 65 && inv.berries >= 2 && fire && fire.d < 170) w.cookMeal();
+    // Cook when hurt, but keep 2 berries in reserve — they are also the
+    // befriending currency for the dusk stare (or cook with meat instead).
+    if (s.meters.health < 80 && fire && fire.d < 170
+      && (inv.berries >= 4 || (inv.berries < 2 && inv.meat >= 1))) w.cookMeal();
     // Feed the Ember, but never below the wood the next build needs: the
     // campfire (8), the bench (10), the hatchet (6), then the signal (16).
     // Stones need Ember >= 50 to read, so feeding is free while reading them.
@@ -226,23 +271,71 @@ function makeWinBot() {
     else if (!s.tools.hatchet) reserve = 6;
     else if (!s.signalBuilt && s.stonesRead >= 3) reserve = 16;
     else if (!s.signalBuilt) reserve = 2; // keep 2 wood to feed at the stones
+    else if (!s.tools.bow && inv.root >= 2 && inv.fibre >= 4) reserve = 2; // keep 2 wood for the bow
     if (s.meters.ember < 30 && inv.wood > reserve) w.feedEmber();
     else if (s.meters.ember < 55 && inv.wood > reserve + 6) w.feedEmber();
 
     const hostile = nearestHostile(w);
     const night = s.phase === 'night' || s.phase === 'dusk';
 
-    // Fight back whenever a wolf is on top of us, day or night.
+    // Swap weapons to fit the threat: the hatchet comes back the moment
+    // anything is in melee range (a bow swing is no way to fight a wolf
+    // wave); the bow only comes out for a Spitter at range.
+    if (hostile && s.tools.bow) {
+      let closeThreat = false;
+      for (const wolf of s.wolves) {
+        if (!wolf.tamed && dist(p.x, p.y, wolf.x, wolf.y) <= 140) { closeThreat = true; break; }
+      }
+      if (s.weapon === 'bow' && closeThreat && s.tools.hatchet) {
+        w.tryCraft('hatchet'); // already owned: just re-equips it
+      } else if (hostile.wolf.kind === 'spitter' && hostile.d > 140 && hostile.d <= 320 && s.weapon !== 'bow') {
+        w.tryCraft('bow');
+      }
+    }
+
+    // Fight back whenever a wolf is on top of us, day or night. Only
+    // ordinary wolves can be befriended — boars, moths, lurkers and
+    // spitters get the axe (or the bow) instead.
     if (hostile && hostile.d < 135) {
-      if (hostile.d < 130 && inv.berries >= 2 && hostile.wolf.kind !== 'alpha') w.befriendWolf();
+      if (hostile.d < 130 && inv.berries >= 2 && hostile.wolf.kind === 'wolf') w.befriendWolf();
       else w.clickAt(hostile.wolf.x, hostile.wolf.y);
+    }
+    // With the bow, shoot a Spitter from range instead of walking into it.
+    if (hostile && s.weapon === 'bow' && hostile.d > 135 && hostile.d <= 320
+      && (hostile.wolf.kind === 'spitter' || hostile.wolf.kind === 'moth')) {
+      w.clickAt(hostile.wolf.x, hostile.wolf.y);
+    }
+
+    // Step out of a poison cloud instead of standing in it — after the
+    // fight above, so dodging never starves the fight: the click already
+    // happened this tick, the move just gets the keeper out of the gas.
+    const cloud = nearestCloud(w);
+    if (cloud && cloud.d < 55) {
+      const dx = p.x - cloud.cloud.x;
+      const dy = p.y - cloud.cloud.y;
+      const d = Math.hypot(dx, dy) || 1;
+      return { x: dx / d, y: dy / d, sprint: false };
+    }
+
+    // Dusk stare: the wave wolves stand still for 7 s — walk up and
+    // befriend one (2 berries) before the wave breaks. Only while healthy;
+    // a hurt keeper stays by the fire.
+    if (s.phase === 'dusk' && s.meters.health > 60 && inv.berries >= 2) {
+      const starer = nearestStarer(w);
+      if (starer) {
+        if (starer.d < 130) w.befriendWolf();
+        else return toward(w, starer.wolf.x, starer.wolf.y, true);
+      }
     }
 
     // Night: stay by the fire, befriend or fight what comes close — and hunt
     // the wolves circling the fire ring, so their nearby drain on sanity ends.
+    // Only wolves and the Alpha are worth chasing into the dark: a Spitter
+    // is shot from the fire with the bow, and a Lurker cannot breach by it.
     if (night) {
       if (fire) {
-        if (hostile && hostile.d < 280 && hostile.d > 135 && s.meters.health > 45) {
+        if (hostile && hostile.d < 280 && hostile.d > 135 && s.meters.health > 45
+          && (hostile.wolf.kind === 'wolf' || hostile.wolf.kind === 'alpha')) {
           return toward(w, hostile.wolf.x, hostile.wolf.y, false);
         }
         if (fire.d > 110) return toward(w, fire.s.x, fire.s.y, false);
@@ -275,11 +368,43 @@ function makeWinBot() {
       }
       return gatherToward(w, inv.wood < 6 ? 'tree' : 'rock');
     }
+    // Thorn Cloak errand: once a Grey Pelt is in hand, get the cloak before
+    // anything else spends the stone — gather what is missing, then craft
+    // it at the bench. -3 on every bite is what carries the final wave.
+    if (!s.tools.cloak && inv.pelt >= 1) {
+      if (inv.fibre < 6) return gatherToward(w, 'bush');
+      if (inv.stone < 2) return gatherToward(w, 'rock');
+      const b = nearestStructure(w, 'bench');
+      if (b) {
+        if (b.d < 140) { w.tryCraft('cloak'); return { x: 0, y: 0, sprint: false }; }
+        return toward(w, b.s.x, b.s.y, true);
+      }
+    }
+    // Thorn Bow errand: once lurker roots are in hand, detour to the bench
+    // and craft it — the bow is the answer to Spitters at range.
+    if (!s.tools.bow && inv.root >= 2 && inv.fibre >= 4 && inv.wood >= 2) {
+      const b = nearestStructure(w, 'bench');
+      if (b) {
+        if (b.d < 140) { w.tryCraft('bow'); return { x: 0, y: 0, sprint: false }; }
+        return toward(w, b.s.x, b.s.y, true);
+      }
+    }
     // Signal: read 3 stones, then build it — but only once the Grey Alpha
     // has been driven off (the build refuses until then, so just wait).
     if (!s.signalBuilt) {
       if (s.stonesRead >= 3) {
-        if (inv.wood >= 16 && inv.stone >= 8) { w.tryBuild('signal'); return { x: 0, y: 0, sprint: false }; }
+        if (inv.wood >= 16 && inv.stone >= 8) {
+          const r = w.tryBuild('signal');
+          if (r.result === 'built') return { x: 0, y: 0, sprint: false };
+          // The Alpha has not been driven off yet (night 2): wait by the
+          // fire, but chase off anything shelling us from range — a
+          // Spitter at 250 px will poison a keeper who just stands there.
+          if (hostile && hostile.d < 320 && s.meters.health > 45) {
+            return toward(w, hostile.wolf.x, hostile.wolf.y, false);
+          }
+          if (fire && fire.d > 110) return toward(w, fire.s.x, fire.s.y, false);
+          return { x: 0, y: 0, sprint: false };
+        }
         return gatherToward(w, inv.wood < 16 ? 'tree' : 'rock');
       }
       const stone = nearestUnreadStone(w);
@@ -295,8 +420,12 @@ function makeWinBot() {
         return toward(w, stone.stone.x, stone.stone.y, true);
       }
     }
-    // After the signal is built, stockpile berries and wait by the fire.
-    if (inv.berries < 6) return gatherToward(w, 'bush');
+    // After the signal is built, keep the Ember fed first (a starved Ember
+    // shrinks the fire ring and crashes sanity), then stockpile berries
+    // — 8, so 2 stay in reserve for befriending at the dusk stare —
+    // and wait by the fire.
+    if (s.meters.ember < 40 && inv.wood < 3) return gatherToward(w, 'tree');
+    if (inv.berries < 8) return gatherToward(w, 'bush');
     if (fire && fire.d > 90) return toward(w, fire.s.x, fire.s.y, false);
     return { x: 0, y: 0, sprint: false };
   };

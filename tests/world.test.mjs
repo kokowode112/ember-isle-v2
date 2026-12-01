@@ -1210,3 +1210,372 @@ test('no moths without firelight: a dark night-1 wave is wolves only', () => {
   assert.equal(state.wolves.filter((w) => w.kind === 'moth').length, 0);
   assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 2);
 });
+
+// ---- Batch 2 monsters: Rootlurker + Spore Spitter ----
+
+test('lurker: burrowed mound breaches within 180px after a 0.5s warning, then pounces for 10', () => {
+  const world = createWorld(71);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10); // day
+  state.day = 2;
+  const lurker = world.spawnWolf('lurker', state.player.x + 150, state.player.y, { mode: 'burrowed' });
+  assert.equal(lurker.hp, 50);
+  assert.equal(lurker.mode, 'burrowed');
+
+  // Burrowed it crawls slowly underground: after 0.2 s it has started to
+  // breach (it spawned 150 px away, inside the 180 px breach range).
+  stepSeconds(world, 0.2);
+  assert.equal(lurker.mode, 'breach', 'inside 180 px the lurker should start breaching');
+  assert.ok(lurker.breachT > 0 && lurker.breachT <= 0.5, `breach warning should be ~0.5 s, got ${lurker.breachT}`);
+  stepSeconds(world, 0.6);
+  assert.equal(lurker.mode, 'chase', 'after the warning ring the lurker surfaces and pounces');
+
+  // The pounce closes the last metres and bites for exactly 10.
+  state.meters.health = 100;
+  state.meters.sanity = 100;
+  stepSeconds(world, 2);
+  assert.ok(state.meters.health <= 91, `a pounce should cost 10 health, now ${state.meters.health}`);
+});
+
+test('lurker: will not breach within 200px of a lit fire; a mound hit just makes it scoot', () => {
+  const world = createWorld(72);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.day = 2;
+  world.stagePlace('campfire', state.player.x, state.player.y); // lit fire at the keeper's feet
+  const lurker = world.spawnWolf('lurker', state.player.x + 120, state.player.y, { mode: 'burrowed' });
+  stepSeconds(world, 3);
+  assert.equal(lurker.mode, 'burrowed', 'by a lit fire the lurker must stay underground');
+
+  // Hitting the mound itself: it takes the damage and scoots away, still burrowed.
+  const ox = lurker.x;
+  const oy = lurker.y;
+  state.tools.hatchet = true; // 46 damage
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(lurker.x, lurker.y).result, 'hit');
+  assert.equal(lurker.hp, 4);
+  assert.equal(lurker.mode, 'burrowed');
+  assert.ok(Math.hypot(lurker.x - ox, lurker.y - oy) > 50, 'a mound hit should make the lurker scoot');
+});
+
+test('lurker: two surfaced hits make it re-burrow and relocate; killing it drops 1 root', () => {
+  const world = createWorld(73);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.day = 2;
+  // Stand in the Wildwood so the relocation has Wildwood to go to.
+  state.player.x = 1200 + 700;
+  state.player.y = 1200;
+  state.weapon = 'bow';
+  state.tools.bow = true; // bow melee: 20 a hit, so two hits (40) leave it alive
+  const lurker = world.spawnWolf('lurker', state.player.x + 60, state.player.y, { mode: 'chase' });
+  const ox = lurker.x;
+  const oy = lurker.y;
+
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(lurker.x, lurker.y).result, 'hit');
+  assert.equal(lurker.hp, 30);
+  assert.equal(lurker.mode, 'chase');
+  lurker.x = state.player.x + 60;
+  lurker.y = state.player.y;
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(lurker.x, lurker.y).result, 'hit');
+  assert.equal(lurker.hp, 10);
+  assert.equal(lurker.mode, 'burrowed', 'two surfaced hits should send it back underground');
+  assert.equal(lurker.hitsTaken, 0);
+  assert.ok(Math.hypot(lurker.x - ox, lurker.y - oy) > 100, 'it should relocate to a fresh ambush spot');
+  const dCentre = Math.hypot(lurker.x - 1200, lurker.y - 1200);
+  assert.ok(dCentre >= 520 && dCentre < 950, `relocation should stay in the Wildwood, at ${dCentre} px from the centre`);
+
+  // Killing one drops a root (hatchet: 46 + 46 finishes a fresh 50 HP lurker).
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  const lurker2 = world.spawnWolf('lurker', state.player.x + 60, state.player.y, { mode: 'chase' });
+  let result = '';
+  for (let hit = 0; hit < 3; hit += 1) {
+    lurker2.x = state.player.x + 60;
+    lurker2.y = state.player.y;
+    state.player.attackT = 0;
+    result = world.tryAttackAt(lurker2.x, lurker2.y).result;
+    stepSeconds(world, 0.5);
+    if (result === 'killed') break;
+  }
+  assert.equal(result, 'killed');
+  assert.equal(state.inventory.root, 1);
+  assert.ok(state.score >= 12, `lurker kill should pay +12, score is ${state.score}`);
+});
+
+test('spitter: holds 220-300px, spits, and the shot leaves a 3s poison cloud', () => {
+  const world = createWorld(74);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10); // day
+  state.day = 2;
+  const spitter = world.spawnWolf('spitter', state.player.x + 250, state.player.y, { mode: 'chase' });
+  assert.equal(spitter.hp, 40);
+  state.meters.health = 100;
+  state.meters.sanity = 100;
+
+  stepSeconds(world, 5);
+  // It held its distance instead of closing in, and a cloud is on the ground.
+  const dp = Math.hypot(spitter.x - state.player.x, spitter.y - state.player.y);
+  assert.ok(dp > 180 && dp < 340, `spitter should hold 220-300 px, now ${dp}`);
+  assert.ok(state.clouds.length >= 1, 'a landed spore shot should leave a poison cloud');
+  assert.ok(state.clouds.every((c) => c.dur === 3), 'clouds last 3 s');
+  // The keeper stood still where the shots landed: shot (6) + cloud drain.
+  assert.ok(state.meters.health < 96, `cloud + shot should have hurt the keeper, health ${state.meters.health}`);
+
+  // Clouds clear after 3 s — kill the spitter first so it stops spitting new ones.
+  spitter.x = state.player.x + 60;
+  spitter.y = state.player.y;
+  state.tools.hatchet = true;
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(spitter.x, spitter.y).result, 'killed');
+  stepSeconds(world, 4);
+  assert.equal(state.clouds.length, 0, 'poison clouds must expire');
+});
+
+test('spitter: flees inside 120px and never fights in melee; killing it drops 2 spore sacs', () => {
+  const world = createWorld(75);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.day = 2;
+  const spitter = world.spawnWolf('spitter', state.player.x + 80, state.player.y, { mode: 'chase' });
+  state.meters.health = 100;
+  stepSeconds(world, 2);
+  const dp = Math.hypot(spitter.x - state.player.x, spitter.y - state.player.y);
+  assert.ok(dp > 150, `a spitter inside 120 px should flee, now ${dp}`);
+  assert.equal(state.meters.health, 100, 'a fleeing spitter must not bite');
+
+  // One hatchet hit (46) kills a 40 HP spitter and drops 2 spore sacs.
+  state.tools.hatchet = true;
+  spitter.x = state.player.x + 60;
+  spitter.y = state.player.y;
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(spitter.x, spitter.y).result, 'killed');
+  assert.equal(state.inventory.spores, 2);
+  assert.ok(state.score >= 10, `spitter kill should pay +10, score is ${state.score}`);
+  assert.equal(state.wolves.includes(spitter), false);
+});
+
+test('day-2 Wildwood directors spawn lurker + spitter; day 1 spawns neither', () => {
+  const world = createWorld(76);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  // Day 1: the directors are silent even when their timers are due.
+  state.nextLurkerAt = 0.5;
+  state.nextSpitterAt = 0.5;
+  stepSeconds(world, 2);
+  assert.equal(state.wolves.filter((w) => w.kind === 'lurker').length, 0);
+  assert.equal(state.wolves.filter((w) => w.kind === 'spitter').length, 0);
+
+  // Day 2: both spawn in the Wildwood ring, never near the keeper.
+  state.day = 2;
+  state.nextLurkerAt = 0.5;
+  state.nextSpitterAt = 0.5;
+  stepSeconds(world, 0.1); // spawn happens on the first step; they barely move
+  const lurkers = state.wolves.filter((w) => w.kind === 'lurker');
+  const spitters = state.wolves.filter((w) => w.kind === 'spitter');
+  assert.ok(lurkers.length >= 1, 'a lurker should spawn on day 2');
+  assert.ok(spitters.length >= 1, 'a spitter should spawn on day 2');
+  for (const w of [...lurkers, ...spitters]) {
+    const dCentre = Math.hypot(w.x - 1200, w.y - 1200);
+    assert.ok(dCentre >= 600 && dCentre <= 900, `day-2 spawn should be in the Wildwood ring, at ${dCentre}`);
+    assert.ok(Math.hypot(w.x - state.player.x, w.y - state.player.y) >= 450, 'day-2 spawns keep 450 px from the keeper');
+  }
+  assert.equal(lurkers[0].mode, 'burrowed', 'a lurker spawns burrowed');
+  stepSeconds(world, 2); // they walk in from the ring after spawning
+  for (const w of [...lurkers, ...spitters]) {
+    assert.ok(Math.hypot(w.x - state.player.x, w.y - state.player.y) >= 250, 'day-2 spawns walk in, they do not appear on top of the keeper');
+  }
+});
+
+// ---- Batch 2 weapons: Thorn Bow + Spore Shiv ----
+
+test('thorn bow: bench-crafted, shoots a foe at 250px, melee still works up close', () => {
+  const world = createWorld(77);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('bow').result, 'need-resources');
+  world.stageGive({ root: 2, fibre: 4, wood: 2 });
+  assert.equal(world.tryCraft('bow').result, 'crafted');
+  assert.equal(state.tools.bow, true);
+  assert.equal(state.weapon, 'bow');
+  assert.equal(state.inventory.root, 0);
+
+  // Ranged: a Spitter at 250 px takes 20 from one arrow (40 -> 20).
+  const spitter = world.spawnWolf('spitter', state.player.x + 250, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryShootAt(spitter.x, spitter.y).result, 'shot');
+  assert.equal(spitter.hp, 20);
+  assert.equal(world.tryShootAt(spitter.x, spitter.y).result, 'cooldown', 'the bow fires once per 1.2 s');
+  stepSeconds(world, 1.3);
+  assert.equal(world.tryShootAt(spitter.x, spitter.y).result, 'killed');
+  assert.equal(state.inventory.spores, 2);
+
+  // Melee up close still works with the bow equipped (20 a swing).
+  const wolf = world.spawnWolf('wolf', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'hit');
+  assert.equal(wolf.hp, 40);
+});
+
+test('thorn bow: out of range is too far, and shooting without the bow is refused', () => {
+  const world = createWorld(78);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const wolf = world.spawnWolf('wolf', state.player.x + 400, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryShootAt(wolf.x, wolf.y).result, 'need-bow');
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'too-far');
+
+  // A flying moth at 250 px is hittable by an arrow (one 20-damage shot).
+  state.weapon = 'bow';
+  state.tools.bow = true;
+  const moth = world.spawnWolf('moth', state.player.x + 250, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryShootAt(moth.x, moth.y).result, 'killed');
+  assert.equal(state.inventory.glowdust, 1);
+
+  // Past 320 px even the bow cannot reach.
+  const far = world.spawnWolf('wolf', state.player.x + 400, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryShootAt(far.x, far.y).result, 'too-far');
+  assert.equal(world.tryAttackAt(far.x, far.y).result, 'too-far');
+});
+
+test('weapons are mutually exclusive: crafting the bow replaces the hatchet, re-crafting re-equips it', () => {
+  const world = createWorld(79);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 30, stone: 30, root: 2, fibre: 4 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('hatchet').result, 'crafted');
+  assert.equal(state.weapon, 'hatchet');
+  assert.equal(world.tryCraft('bow').result, 'crafted');
+  assert.equal(state.weapon, 'bow');
+  // The Hatchet is still owned: crafting it again just re-equips it, free.
+  assert.equal(world.tryCraft('hatchet').result, 'equipped');
+  assert.equal(state.weapon, 'hatchet');
+  assert.equal(world.tryCraft('hatchet').result, 'already');
+});
+
+test('spore shiv: bench-crafted, 40 damage, and the hit poisons for 3s at -3/s', () => {
+  const world = createWorld(80);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('shiv').result, 'need-resources');
+  world.stageGive({ spores: 3, stone: 2 });
+  assert.equal(world.tryCraft('shiv').result, 'crafted');
+  assert.equal(state.tools.shiv, true);
+  assert.equal(state.weapon, 'shiv');
+
+  const wolf = world.spawnWolf('wolf', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'hit');
+  assert.equal(wolf.hp, 20, 'shiv hits for 40');
+  assert.equal(wolf.poisonT, 3);
+  assert.equal(wolf.poisonDps, 3);
+  // Poison ticks down over 3 s: 20 - 9 = 11, and it ignores armour (no cloak here, but the tick is flat).
+  stepSeconds(world, 3.2);
+  assert.ok(wolf.hp > 10 && wolf.hp < 12, `poison should leave the wolf at ~11 HP, got ${wolf.hp}`);
+  assert.ok(wolf.poisonT <= 0, 'the poison should have worn off');
+});
+
+// ---- Batch 2 talents: points, buying, effects ----
+
+test('talent points: +1 per goal, +1 per stone read, +1 per boss kill', () => {
+  const world = createWorld(81);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  assert.equal(state.talentPoints, 0);
+
+  // Gather 5 wood for real: the wood5 goal pays +1 point.
+  const trees = state.nodes.filter((n) => n.kind === 'tree');
+  for (let i = 0; i < 5; i += 1) {
+    state.player.x = trees[i].x - 50;
+    state.player.y = trees[i].y;
+    state.player.gatherT = 0;
+    assert.equal(world.tryGatherAt(trees[i].x, trees[i].y).result, 'gathered');
+  }
+  assert.ok(state.goals.find((g) => g.id === 'wood5').done);
+  assert.equal(state.talentPoints, 1, 'one goal done should pay one talent point');
+
+  // Reading a stone pays twice: once for the stone, once for the stone goal.
+  const stone = state.stones[0];
+  state.player.x = stone.x - 20;
+  state.player.y = stone.y;
+  state.meters.ember = 80;
+  assert.equal(world.tryInteract().result, 'read');
+  assert.equal(state.talentPoints, 3, 'stone (+1) plus stone goal (+1)');
+
+  // Driving off the Alpha pays twice: once for the boss, once for the goal.
+  state.tools.hatchet = true;
+  const alpha = world.spawnWolf('alpha', state.player.x + 60, state.player.y, { mode: 'chase' });
+  let result = '';
+  for (let hit = 0; hit < 10; hit += 1) {
+    alpha.x = state.player.x + 60;
+    alpha.y = state.player.y;
+    state.player.attackT = 0;
+    result = world.tryAttackAt(alpha.x, alpha.y).result;
+    stepSeconds(world, 0.5);
+    if (result === 'killed-alpha') break;
+  }
+  assert.equal(result, 'killed-alpha');
+  assert.equal(state.talentPoints, 5, 'boss (+1) plus alpha goal (+1)');
+});
+
+test('talent buying: needs a point, deducts it, cannot be bought twice', () => {
+  const world = createWorld(82);
+  const { state } = world;
+  assert.equal(world.buyTalent('hardy').result, 'need-points');
+  assert.equal(world.buyTalent('nope').result, 'unknown');
+
+  state.talentPoints = 1;
+  assert.equal(world.buyTalent('hardy').result, 'bought');
+  assert.equal(state.talentPoints, 0);
+  assert.equal(state.talents.hardy, true);
+  assert.equal(state.maxHp, 120, 'Hardy raises max health to 120');
+  assert.equal(state.meters.health, 120, 'Hardy heals the new 20 health too');
+  assert.equal(world.buyTalent('hardy').result, 'already');
+  assert.equal(world.buyTalent('S1').result, 'already', 'S1 is the same talent as hardy');
+});
+
+test('talent effects: Sharp Edge +8 on every weapon, Keen Eye +1 gather yield', () => {
+  // Sharp Edge: a hatchet hit goes 46 -> 54.
+  const world = createWorld(83);
+  const { state } = world;
+  state.talentPoints = 1;
+  assert.equal(world.buyTalent('sharp').result, 'bought');
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  const wolf = world.spawnWolf('wolf', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'hit');
+  assert.equal(wolf.hp, 6, '60 - (46 + 8) = 6');
+
+  // Sharp Edge also lifts the bow: 20 -> 28 a shot.
+  state.weapon = 'bow';
+  state.tools.bow = true;
+  state.player.attackT = 0;
+  const moth = world.spawnWolf('moth', state.player.x + 250, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryShootAt(moth.x, moth.y).result, 'killed');
+  assert.equal(moth.hp, 8 - 28);
+
+  // Keen Eye: a Meadow tree pays 2 wood instead of 1 (no hatchet, no zone bonus).
+  const world2 = createWorld(84);
+  const s2 = world2.state;
+  s2.talentPoints = 1;
+  assert.equal(world2.buyTalent('keen').result, 'bought');
+  const tree = s2.nodes.find((n) => n.kind === 'tree' && n.x > 1200);
+  assert.equal(world2.tryGatherAt(tree.x, tree.y).result, 'gathered');
+  assert.equal(s2.inventory.wood, 2, '1 base + 1 Keen Eye');
+});

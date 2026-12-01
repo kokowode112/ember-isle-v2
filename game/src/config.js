@@ -104,6 +104,8 @@ export const COSTS = {
   hatchet: { wood: 6, stone: 4 },
   cloak: { fibre: 6, stone: 2, pelt: 1 },
   torch: { wood: 3, stone: 2, pelt: 1 },
+  bow: { root: 2, fibre: 4, wood: 2 },
+  shiv: { spores: 3, stone: 2 },
 };
 
 export const BUILD = {
@@ -149,6 +151,71 @@ export const MONSTERS = {
     glowdust: 1,
     killScore: 2,
   },
+  /** Batch 2 monsters: Rootlurker + Spore Spitter (Wildwood, from day 2). */
+  lurker: {
+    hp: 50,
+    pounceDamage: 10,
+    burrowSpeed: 90, // slow crawl underground
+    pounceSpeed: 300, // surfaced lunge
+    breachRange: 180, // breaches inside this range
+    breachWarn: 0.5, // warning ring before it surfaces, seconds
+    fireKeepAway: 200, // will not breach within this of a lit fire
+    hitsToReburrow: 2, // two surfaced hits and it digs in again
+    surfacedGiveUp: 300, // re-burrows once the keeper is past this range
+    spawnRingMin: 600, // Wildwood ring, from the island centre
+    spawnRingMax: 900,
+    cap: 2,
+    root: 1,
+    killScore: 12,
+  },
+  spitter: {
+    hp: 40,
+    sporeDamage: 6, // the shot itself, on landing
+    spitRangeMin: 220, // holds this distance, spitting as it retreats
+    spitRangeMax: 300,
+    fleeRange: 120, // closer than this it panics and runs (no melee)
+    moveSpeed: 120,
+    fleeSpeed: 170,
+    spitInterval: 2.5, // seconds between spore shots
+    shotTravel: 0.7, // arcing shot flight time, seconds
+    cloudSeconds: 3, // poison cloud left where a shot lands
+    cloudRadius: 50,
+    cloudHealth: 2, // health/s while standing in a cloud
+    cloudSanity: 1, // sanity/s while standing in a cloud
+    spawnRingMin: 600,
+    spawnRingMax: 900,
+    cap: 2,
+    spores: 2,
+    killScore: 10,
+  },
+};
+
+/** Batch 2 weapons: the Ember Hatchet stays the default melee weapon;
+ *  only one weapon is equipped at a time (crafting a new one equips it). */
+export const WEAPONS = {
+  hatchet: { damage: 46, cooldown: 0.45, range: 140 },
+  bow: {
+    damage: 20,
+    cooldown: 1.2, // one arrow every 1.2 s, arrows unlimited
+    range: 320, // out-ranges the Spitter; hits flying targets too
+    meleeDamage: 20, // a bow still swings up close
+  },
+  shiv: {
+    damage: 40,
+    cooldown: 0.45,
+    range: 140,
+    poisonSeconds: 3, // "spore poison": -3/s, ignores armour
+    poisonDps: 3,
+  },
+};
+
+/** Talent tree, tier 1 only in Batch 2 (S2/S3/C2/G2 and the 2-point
+ *  tier-4 talents come in later batches). Points: +1 per goal (8),
+ *  +1 per memory stone read (5), +1 per boss kill (2) = 15 max. */
+export const TALENTS = {
+  hardy: { id: 'hardy', branch: 'survival', name: 'Hardy 体魄', cost: 1, maxHp: 20 },
+  sharp: { id: 'sharp', branch: 'combat', name: 'Sharp Edge 利刃', cost: 1, attack: 8 },
+  keen: { id: 'keen', branch: 'gather', name: 'Keen Eye 慧眼', cost: 1, gather: 1 },
 };
 
 export const WOLF = {

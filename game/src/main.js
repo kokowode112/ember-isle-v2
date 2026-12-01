@@ -40,6 +40,9 @@ const FAIL = {
   'too-far': 'Too far — walk closer',
   'too-dim': 'Runes are dim — feed the Ember to 50 first',
   'no-wolf': 'No wolf close by',
+  'no-bow': 'Craft the Thorn Bow first (9)',
+  'need-bow': 'Craft the Thorn Bow first (9)',
+  'need-points': 'No talent points yet — finish a goal, read a stone, beat a boss',
   'max-traps': 'Already 3 traps set',
   'already': 'Already crafted',
 };
@@ -59,7 +62,7 @@ function fail(result, cost) {
 /** Run an action; on success return its sound, else toast + error blip. */
 function ok(call, good, sound, cost) {
   const r = call();
-  if (r.result === good) return sound;
+  if (r.result === good || (good === 'crafted' && r.result === 'equipped')) return sound;
   fail(r.result, cost);
   return '';
 }
@@ -150,6 +153,11 @@ function runGame() {
       case 'Digit5': return ok(() => world.tryCraft('hatchet'), 'crafted', 'craft', COSTS.hatchet);
       case 'Digit6': return ok(() => world.tryCraft('cloak'), 'crafted', 'craft', COSTS.cloak);
       case 'Digit7': return ok(() => world.tryCraft('torch'), 'crafted', 'craft', COSTS.torch);
+      case 'Digit9': return ok(() => world.tryCraft('bow'), 'crafted', 'craft', COSTS.bow);
+      case 'Digit0': return ok(() => world.tryCraft('shiv'), 'crafted', 'craft', COSTS.shiv);
+      case 'KeyT':
+        world.state.talentPanel = !world.state.talentPanel;
+        return '';
       default: return '';
     }
   }
@@ -168,7 +176,7 @@ function runGame() {
    *  6 x 148px + 8px gaps from x 176. Row 2 (y 566..612): C/Q/F, plus 5/6/7
    *  near a bench, 132px + 8px gaps, centred. Index -> key code. */
   const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
-  const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7'];
+  const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0'];
   function nearBench() {
     const p = world.state.player;
     for (const s of world.state.structures) {
@@ -182,7 +190,7 @@ function runGame() {
       if (i >= 0 && i < 6 && x - 176 - i * 156 <= 148) return HOTBAR_KEYS[i];
     }
     if (y >= 566 && y <= 612) {
-      const n = nearBench() ? 6 : 3;
+      const n = nearBench() ? 8 : 3;
       const total = n * 132 + (n - 1) * 8;
       const x0 = (FIELD.width - total) / 2;
       if (x >= x0 && x <= x0 + total) {
@@ -208,7 +216,7 @@ function runGame() {
     const res = world.clickAt(target.x, target.y);
     handleEvents(res.events);
     if (res.result === 'gathered') audio.play(res.kind === 'rock' ? 'mine' : res.kind === 'bush' ? 'pick' : 'chop');
-    else if (res.result === 'hit') audio.play('chop');
+    else if (res.result === 'hit' || res.result === 'shot') audio.play('chop');
     else if (res.result === 'killed' || res.result === 'killed-alpha') audio.play('goal');
     else if (res.result === 'read') audio.play('event');
     else fail(res.result);
@@ -241,6 +249,37 @@ function runGame() {
     if (world.state.stonePanel) {
       if (actions || clicks.length > 0 || pressed.length > 0) {
         world.state.stonePanel = null;
+        audio.play('uiClick');
+      }
+      return;
+    }
+    // Talent panel (T): 1/2/3 buys a tier-1 talent, a click on a row buys
+    // it too, T or a click outside closes it; the world holds still.
+    if (world.state.talentPanel) {
+      const buy = (id) => {
+        const r = world.buyTalent(id);
+        if (r.result === 'bought') audio.play('goal');
+        else fail(r.result);
+      };
+      for (const code of pressed) {
+        if (code === 'Digit1') buy('hardy');
+        else if (code === 'Digit2') buy('sharp');
+        else if (code === 'Digit3') buy('keen');
+        else if (code === 'KeyT') world.state.talentPanel = null;
+        else world.state.talentPanel = null; // any other key closes
+      }
+      for (const c of clicks) {
+        const p = toLogical(c);
+        // Same rects as render.js drawTalentPanel: panel 360..920 x 200..520,
+        // rows 296..344 (Hardy), 352..400 (Sharp), 408..456 (Keen).
+        if (p.x >= 380 && p.x <= 900) {
+          if (p.y >= 296 && p.y <= 344) buy('hardy');
+          else if (p.y >= 352 && p.y <= 400) buy('sharp');
+          else if (p.y >= 408 && p.y <= 456) buy('keen');
+          else world.state.talentPanel = null;
+        } else {
+          world.state.talentPanel = null;
+        }
         audio.play('uiClick');
       }
       return;
@@ -334,8 +373,8 @@ function runGame() {
     }
     // Hover position for the renderer's node highlight.
     world.state.ui.hover = toLogical(input.mouse());
-    // A stone panel or the help overlay holds the world still.
-    const held = world.state.stonePanel || world.state.ui.help;
+    // A stone panel, the talent panel or the help overlay holds the world still.
+    const held = world.state.stonePanel || world.state.talentPanel || world.state.ui.help;
     if ((screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
       while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY) && !held) {
         step();

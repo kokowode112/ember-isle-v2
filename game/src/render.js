@@ -109,6 +109,8 @@ function invOf(state) {
     pelt: num(inv.pelt, 0),
     meat: num(inv.meat, 0),
     glowdust: num(inv.glowdust, 0),
+    root: num(inv.root, 0),
+    spores: num(inv.spores, 0),
   };
 }
 
@@ -1484,6 +1486,243 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Rootlurker: burrowed it is only a dirt mound with dry vines; breaching
+   *  shows a red warning ring; surfaced it is a brown-green root humanoid
+   *  with two yellow-glowing eyes. */
+  function drawLurker(sx, sy, wolf, dark, facing, flash) {
+    const wstate = wolf.mode || wolf.state || 'burrowed';
+    if (wstate === 'breach') {
+      // Warning ring + a mound cracking open, roots already reaching out.
+      groundShadow(sx, sy, 14);
+      const pulse = 0.6 + M.sin(clock * 16) * 0.4;
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#e5534b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 26, 13, 0, 0, M.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      fill('#5a3a22');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 4, 14, 7, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#7a5230');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 6, 9, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#3e8948');
+      rect(sx - 12, sy - 16, 2, 10);
+      rect(sx + 8, sy - 18, 2, 12);
+      rect(sx + 2, sy - 14, 2, 8);
+      fill('#f2c94c');
+      rect(sx - 3, sy - 12, 2, 2);
+      rect(sx + 3, sy - 12, 2, 2);
+      return;
+    }
+    if (wstate === 'burrowed') {
+      // Dirt mound + a few dry vines: the only sign it is there.
+      groundShadow(sx, sy, 12);
+      fill('#4a2c14');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 2, 15, 7, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#5a3a22');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 4, 11, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#7a5230');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 5, 6, 3, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#3a2c14');
+      rect(sx - 9, sy - 8, 2, 5);
+      rect(sx + 5, sy - 9, 2, 6);
+      fill('#6b4a2a');
+      rect(sx - 13, sy - 6, 2, 2);
+      rect(sx + 9, sy - 4, 2, 2);
+      // Dry vines snaking out of the mound.
+      fill('#2f6e39');
+      rect(sx - 18, sy - 2, 6, 2);
+      rect(sx + 12, sy - 3, 6, 2);
+      rect(sx - 4, sy + 2, 2, 4);
+      return;
+    }
+    // Surfaced: a root humanoid, brown-green, eyes two points of yellow light.
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const lunge = wstate === 'chase' ? M.sin(clock * 14) * 2 : 0;
+    groundShadow(sx, sy, 15);
+    ctx.save();
+    ctx.translate(sx, sy - M.abs(lunge) * 0.5);
+    ctx.scale(flip, 1);
+    const outline = '#241608';
+    const bark = '#5a3a22';
+    const moss = '#3e8948';
+    const root = '#7a5230';
+    // Root legs, splayed.
+    fill(outline);
+    rect(-10, -10, 5, 10);
+    rect(5, -10, 5, 10);
+    fill(bark);
+    rect(-9, -9, 3, 9);
+    rect(6, -9, 3, 9);
+    fill(root);
+    rect(-12, -2, 4, 2);
+    rect(10, -2, 4, 2);
+    // Body: gnarled trunk, moss on the shoulders.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -20, 13, 12, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(bark);
+    ctx.beginPath();
+    ctx.ellipse(0, -20, 11, 10, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(moss);
+    ctx.beginPath();
+    ctx.ellipse(-4, -28, 7, 4, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(6, -26, 5, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(root);
+    rect(-6, -24, 2, 8);
+    rect(3, -26, 2, 10);
+    // Root arms reaching forward.
+    fill(outline);
+    rect(10, -26, 8, 4);
+    rect(-18, -26, 8, 4);
+    fill(bark);
+    rect(11, -25, 6, 2);
+    rect(-17, -25, 6, 2);
+    fill(root);
+    rect(17, -27, 3, 2);
+    rect(-20, -27, 3, 2);
+    // Head: a knotted root crown, two yellow eyes.
+    fill(outline);
+    ctx.beginPath();
+    ctx.arc(0, -36, 8, 0, M.PI * 2);
+    ctx.fill();
+    fill(bark);
+    ctx.beginPath();
+    ctx.arc(0, -36, 7, 0, M.PI * 2);
+    ctx.fill();
+    fill(moss);
+    rect(-6, -42, 4, 3);
+    rect(3, -43, 4, 3);
+    fill('#f2c94c');
+    rect(-4, -37, 3, 3);
+    rect(2, -37, 3, 3);
+    if (dark > 0.35) {
+      fill('rgba(242, 201, 76, 0.35)');
+      rect(-7, -40, 14, 8);
+    }
+    ctx.restore();
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 20, 14, 18, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 30;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 52, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 52 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
+  /** Spore Spitter: a purple-capped mushroom creature, its cap dotted with
+   *  glowing green spots, its mouth opening and closing as it spits. */
+  function drawSpitter(sx, sy, wolf, dark, facing, flash) {
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const wstate = wolf.mode || wolf.state || 'chase';
+    const mouth = M.sin(clock * 5 + sx * 0.1) > 0 ? 4 : 2; // mouth opens and closes
+    const wobble = M.sin(clock * 3 + sy * 0.05) * 1.5;
+    groundShadow(sx, sy, 14);
+    ctx.save();
+    ctx.translate(sx + wobble, sy);
+    ctx.scale(flip, 1);
+    const outline = '#2a1230';
+    const stem = '#d8c8b8';
+    const cap = '#7a3a8a';
+    const capDark = '#5a2a68';
+    const spot = '#8be06e';
+    // Stem: pale, slightly leaning, with a frill.
+    fill(outline);
+    rect(-7, -18, 14, 18);
+    fill(stem);
+    rect(-5, -18, 10, 18);
+    fill('#b8a898');
+    rect(-5, -6, 10, 2);
+    fill('#f2ead8');
+    rect(-6, -18, 3, 18);
+    // Frill ring under the cap.
+    fill('#c8b8a8');
+    rect(-9, -20, 18, 4);
+    // Cap: wide purple dome, darker rim, glowing green spots.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -20, 20, 11, 0, M.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    fill(cap);
+    ctx.beginPath();
+    ctx.ellipse(0, -20, 18, 9, 0, M.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    fill(capDark);
+    ctx.beginPath();
+    ctx.ellipse(0, -20, 18, 4, 0, 0, M.PI);
+    ctx.fill();
+    fill(spot);
+    rect(-12, -28, 3, 3);
+    rect(-2, -30, 3, 3);
+    rect(8, -27, 3, 3);
+    rect(3, -24, 2, 2);
+    rect(-7, -24, 2, 2);
+    if (dark > 0.35) {
+      fill('rgba(139, 224, 110, 0.35)');
+      rect(-14, -31, 28, 10);
+    }
+    // Face: two white eyes on the stem, a mouth that opens to spit.
+    fill('#14141e');
+    rect(-4, -14, 2, 2);
+    rect(2, -14, 2, 2);
+    fill(outline);
+    rect(-4, -9, 8, mouth);
+    fill('#3a1a3a');
+    rect(-3, -9, 6, mouth - 1);
+    if (wstate === 'flee') {
+      // Panicked: eyes wide, cap tilted back.
+      fill('#ffffff');
+      rect(-5, -15, 3, 3);
+      rect(2, -15, 3, 3);
+    }
+    ctx.restore();
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 18, 16, 14, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 30;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 44, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 44 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -1701,12 +1940,52 @@ export function createRenderer(canvas) {
         }
         if (ref.kind === 'boar') drawBoar(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'moth') drawMoth(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'lurker') drawLurker(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'spitter') drawSpitter(s.x, s.y, ref, dark, facing, flash);
         else drawWolf(s.x, s.y, ref, dark, facing, flash);
       } else if (entry.kind === 'player') {
         drawKeeper(s.x, s.y, ref, state, keeperFlash);
       } else if (entry.kind === 'particle') {
         drawWorldParticle(s, ref);
       }
+    }
+
+    // Poison clouds (Spore Spitter) and spore shots in flight, in world space.
+    for (const c of arr(state.clouds)) {
+      if (!c) continue;
+      const s = worldToScreen(num(c.x, island.cx), num(c.y, island.cy));
+      if (s.x < -80 || s.x > W + 80 || s.y < -80 || s.y > H + 80) continue;
+      const left = 1 - clamp01(num(c.t, 0) / M.max(0.01, num(c.dur, 3)));
+      ctx.globalAlpha = 0.28 + left * 0.2;
+      fill('#7a9a3a');
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, 52, 26, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.35 + left * 0.25;
+      fill('#8be06e');
+      ctx.beginPath();
+      ctx.ellipse(s.x - 14, s.y - 4, 16, 8, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(s.x + 16, s.y + 2, 13, 6, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#c8f27a');
+      rect(s.x - 6 + M.sin(clock * 4) * 8, s.y - 10, 3, 3);
+      rect(s.x + 8 - M.sin(clock * 5) * 6, s.y - 6, 2, 2);
+      ctx.globalAlpha = 1;
+    }
+    for (const sh of arr(state.shots)) {
+      if (!sh) continue;
+      const s = worldToScreen(num(sh.x, island.cx), num(sh.y, island.cy));
+      const arc = M.sin(clamp01(num(sh.t, 0) / M.max(0.01, num(sh.dur, 0.7))) * M.PI) * 26;
+      fill('#8be06e');
+      ctx.beginPath();
+      ctx.arc(s.x, s.y - arc, 5, 0, M.PI * 2);
+      ctx.fill();
+      fill('#c8f27a');
+      ctx.beginPath();
+      ctx.arc(s.x, s.y - arc, 2, 0, M.PI * 2);
+      ctx.fill();
     }
 
     spawnAmbient(state, island, 1 / 60);
@@ -2055,6 +2334,24 @@ export function createRenderer(canvas) {
       rect(cx - 1, cy - 6, 2, 2);
       rect(cx + 4, cy - 1, 1, 1);
       rect(cx - 5, cy + 2, 1, 1);
+    } else if (kind === 'root') {
+      fill('#5a3a22');
+      rect(cx - 2, cy - 7, 4, 10);
+      rect(cx - 6, cy - 2, 4, 3);
+      rect(cx + 3, cy + 1, 4, 3);
+      fill('#7a5230');
+      rect(cx - 1, cy - 7, 2, 10);
+      fill('#3e8948');
+      rect(cx - 5, cy - 7, 3, 2);
+    } else if (kind === 'spores') {
+      fill('#7a3a8a');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 7, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#8be06e');
+      rect(cx - 4, cy - 2, 2, 2);
+      rect(cx + 1, cy - 3, 2, 2);
+      rect(cx + 3, cy + 1, 2, 2);
     } else if (kind === 'hatchet') {
       fill('#7a5230');
       rect(cx - 1, cy - 7, 3, 14);
@@ -2140,7 +2437,8 @@ export function createRenderer(canvas) {
     panel(14, 14, w, 158);
     let y = 30;
     for (const def of METER_DEFS) {
-      const value = clamp(meterOf(state, def.key, 100), 0, 100);
+      const max = def.key === 'health' ? M.max(1, num(state.maxHp, 100)) : 100;
+      const value = clamp(meterOf(state, def.key, 100), 0, max);
       drawMeterIcon(def.key, 28, y + 6);
       const bx = 40;
       const bw = 150;
@@ -2149,7 +2447,7 @@ export function createRenderer(canvas) {
       const segs = 24;
       const segW = (bw - 2) / segs;
       for (let i = 0; i < segs; i += 1) {
-        const on = (i + 1) / segs <= value / 100;
+        const on = (i + 1) / segs <= value / max;
         fill(on ? def.color : def.dark);
         rect(bx + 1 + i * segW, y + 1, segW - 1, 11);
       }
@@ -2223,13 +2521,14 @@ export function createRenderer(canvas) {
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
-    panel(x, 14, w, 172);
+    panel(x, 14, w, 200);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
     const rows = [
       ['wood', `Wood × ${inv.wood}`, 'stone', `Stone × ${inv.stone}`],
       ['berries', `Berry × ${inv.berries}`, 'fibre', `Fibre × ${inv.fibre}`],
       ['pelt', `Pelt × ${inv.pelt}`, 'meat', `Meat × ${inv.meat}`],
-      ['glowdust', `Glow × ${inv.glowdust}`, null, ''],
+      ['glowdust', `Glow × ${inv.glowdust}`, 'root', `Root × ${inv.root}`],
+      ['spores', `Spore × ${inv.spores}`, null, ''],
     ];
     let y = 48;
     for (const row of rows) {
@@ -2254,6 +2553,13 @@ export function createRenderer(canvas) {
       text(`${label} ${owned ? '✓' : '—'}`, tx + 17, y + 11, 12, owned ? '#f2c94c' : '#8b93a3', 'left');
       tx += 82;
     }
+    // Equipped weapon (one at a time) + unspent talent points.
+    const weaponName = state && state.weapon === 'bow' ? 'Thorn Bow'
+      : state && state.weapon === 'shiv' ? 'Spore Shiv'
+        : state && state.weapon === 'hatchet' ? 'Ember Hatchet' : 'Bare hands';
+    const points = num(state ? state.talentPoints : undefined, 0);
+    text(`Weapon: ${weaponName}`, x + 12, y + 30, 12, '#eef1f5', 'left');
+    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, x + 12, y + 47, 12, '#63c74d', 'left');
     // Speaker icon: gold waves when sound is on, red X when muted.
     const muted = uiOf(state).muted;
     const mx = x + w - 30;
@@ -2295,11 +2601,11 @@ export function createRenderer(canvas) {
   function drawHintBar(state) {
     let line;
     if (nearStructure(state, 'bench', 140)) {
-      line = `At the bench:  [5] Hatchet ${costStr(COSTS.hatchet)}  ·  [6] Cloak ${costStr(COSTS.cloak)}  ·  [7] Torch ${costStr(COSTS.torch)}`;
+      line = `At the bench:  [5] Hatchet ${costStr(COSTS.hatchet)}  ·  [6] Cloak ${costStr(COSTS.cloak)}  ·  [7] Torch ${costStr(COSTS.torch)}  ·  [9] Bow ${costStr(COSTS.bow)}  ·  [0] Shiv ${costStr(COSTS.shiv)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal) or 1 boar meat (+100 hunger)';
     } else {
-      line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · C cook · M map · N mute · H help · P pause';
+      line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · C cook · T talents · M map · N mute · H help · P pause';
     }
     const prompt = promptOf(state);
     if (prompt) line += '  ·  ' + prompt;
@@ -2375,6 +2681,8 @@ export function createRenderer(canvas) {
         { key: '[5]', name: 'Hatchet', cost: costStr(COSTS.hatchet), can: afford(COSTS.hatchet, inv) && !tools.hatchet },
         { key: '[6]', name: 'Cloak', cost: costStr(COSTS.cloak), can: afford(COSTS.cloak, inv) && !tools.cloak },
         { key: '[7]', name: 'Torch', cost: costStr(COSTS.torch), can: afford(COSTS.torch, inv) && !tools.torch },
+        { key: '[9]', name: 'Thorn Bow', cost: costStr(COSTS.bow), can: afford(COSTS.bow, inv) && !tools.bow },
+        { key: '[0]', name: 'Spore Shiv', cost: costStr(COSTS.shiv), can: afford(COSTS.shiv, inv) && !tools.shiv },
       );
     }
     row(row2, 566, 132);
@@ -2504,7 +2812,7 @@ export function createRenderer(canvas) {
     }
     if (darknessOf(state) > 0.5) {
       for (const w of arr(state.wolves)) {
-        if (!w || w.kind === 'boar') continue;
+        if (!w || w.kind === 'boar' || w.kind === 'lurker' || w.kind === 'spitter') continue;
         const p = toMap(num(w.x, 0), num(w.y, 0));
         if (w.kind === 'moth') {
           fill('#ffb347');
@@ -2513,6 +2821,22 @@ export function createRenderer(canvas) {
           fill(w.kind === 'alpha' ? '#ff4d3d' : '#e5534b');
           rect(p.x - 2, p.y - 2, 4, 4);
         }
+      }
+    }
+    // Lurkers and Spitters live in the Wildwood by day and night: the
+    // Lurker shows only while breached / surfaced (never while burrowed),
+    // the Spitter always (purple). Both read on the map at any hour.
+    for (const w of arr(state.wolves)) {
+      if (!w) continue;
+      const p = toMap(num(w.x, 0), num(w.y, 0));
+      if (w.kind === 'lurker') {
+        const mode = w.mode || w.state || 'burrowed';
+        if (mode === 'burrowed') continue;
+        fill('#a8b84a');
+        rect(p.x - 2, p.y - 2, 4, 4);
+      } else if (w.kind === 'spitter') {
+        fill('#b678e0');
+        rect(p.x - 2, p.y - 2, 4, 4);
       }
     }
     const pp = toMap(px, py);
@@ -2565,6 +2889,43 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  /** Talent panel (T): tier-1 talents only in Batch 2. Rows are 56 px tall
+   *  starting at y + 96 — main.js hit-tests the same rects for clicks. */
+  function drawTalentPanel(state) {
+    if (!state || state.talentPanel !== true) return;
+    const points = num(state.talentPoints, 0);
+    const talents = state && typeof state.talents === 'object' && state.talents !== null ? state.talents : EMPTY_OBJ;
+    const w = 560;
+    const h = 320;
+    const x = (W - w) / 2;
+    const y = (H - h) / 2;
+    fill('rgba(8, 10, 20, 0.55)');
+    rect(0, 0, W, H);
+    panel(x, y, w, h, 'rgba(22, 30, 22, 0.97)');
+    text('TALENTS', W / 2, y + 44, 24, '#63c74d', 'center', true);
+    text(`Talent points: ${points}  ·  +1 per goal, +1 per memory stone, +1 per boss`, W / 2, y + 70, 13, '#c8d0dc', 'center');
+    const rows = [
+      { key: 'hardy', num: '[1]', name: 'Hardy 体魄 — Survival', desc: 'Max health +20', color: '#63c74d' },
+      { key: 'sharp', num: '[2]', name: 'Sharp Edge 利刃 — Combat', desc: 'Attack +8, all weapons', color: '#e5534b' },
+      { key: 'keen', num: '[3]', name: 'Keen Eye 慧眼 — Gather', desc: '+1 yield per gather', color: '#f2c94c' },
+    ];
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      const ry = y + 96 + i * 56;
+      const owned = talents[r.key] === true;
+      const can = !owned && points >= 1;
+      fill(owned ? 'rgba(99, 199, 77, 0.18)' : can ? 'rgba(38, 46, 66, 0.96)' : 'rgba(22, 27, 42, 0.9)');
+      rect(x + 20, ry, w - 40, 48);
+      ctx.strokeStyle = owned ? '#63c74d' : can ? '#c8a24a' : '#3a4560';
+      ctx.lineWidth = owned || can ? 2 : 1;
+      ctx.strokeRect(x + 21, ry + 1, w - 42, 46);
+      text(`${r.num}  ${r.name}`, x + 34, ry + 20, 14, owned ? '#63c74d' : '#eef1f5', 'left', true);
+      text(r.desc, x + 34, ry + 38, 12, '#c8d0dc', 'left');
+      text(owned ? 'LEARNED ✓' : '1 point', x + w - 34, ry + 29, 13, owned ? '#63c74d' : can ? '#f2c94c' : '#8b93a3', 'right', true);
+    }
+    text('Press 1 / 2 / 3 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
+  }
+
   /** Memory-stone parchment: the full fragment, waiting for Space/click. */
   function drawStonePanel(state) {
     const p = state && typeof state.stonePanel === 'object' && state.stonePanel !== null ? state.stonePanel : null;
@@ -2598,7 +2959,8 @@ export function createRenderer(canvas) {
       'WASD / arrows — move · Shift — sprint · Click — gather, fight, read stones',
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
       'F — befriend a nearby wolf (2 berries) · 1-4 — build · 5-7 — craft at the bench · 8 — trap',
-      'M — map · N — mute · H — this help · P / Esc — pause',
+      '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
+      'T — talents (1 point per goal / stone / boss) · M — map · N — mute · H — this help · P / Esc — pause',
       '',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
       'build the signal fire (4) and be rescued at dawn.',
@@ -2797,7 +3159,8 @@ export function createRenderer(canvas) {
       'WASD move · Shift sprint · Click gather / fight / read stones',
       'Q feed Ember · C cook by the fire · E eat berries · F befriend a wolf (2 berries)',
       '1 campfire · 2 shelter · 3 bench · 4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap',
-      'M map · N mute · H help',
+      '9 Thorn Bow · 0 Spore Shiv · click a distant foe with the Bow to shoot',
+      'T talents · M map · N mute · H help',
     ];
     for (let i = 0; i < controls.length; i += 1) text(controls[i], W / 2, y + 108 + i * 20, 14, '#c8d0dc', 'center');
     text(`Memories ${stones.length}/5`, W / 2, y + 200, 14, '#f2c94c', 'center', true);
@@ -3036,6 +3399,7 @@ export function createRenderer(canvas) {
       drawBanner(state);
       drawDawnSummary(state);
       drawStonePanel(state);
+      drawTalentPanel(state);
       drawHelp(state);
     }
     if (screen === SCREEN_PAUSED) drawPause(state);

@@ -11,13 +11,15 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust} (also state.inv), tools
-// {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores} (also state.inv), tools
+// {hatchet,cloak,torch,bow,shiv}, weapon ('none'|'hatchet'|'bow'|'shiv'), maxHp,
+// talentPoints, talents {hardy,sharp,keen}, talentPanel, clouds [{x,y,t,dur}],
+// shots [{x,y,ox,oy,tx,ty,t,dur}], nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
 // alive,active,regrowT,variant,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
-// [{id,kind 'wolf'|'alpha'|'boar'|'moth',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive',state (mirror; tamed reads 'chase'),facing,hitFlash,
+// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
+// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
 // lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
 // quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
@@ -41,7 +43,7 @@
 // ---------------------------------------------------------------------------
 import {
   BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, MONSTERS, PHASE_DAY_END,
-  PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, WOLF, ZONES,
+  PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
 
@@ -146,8 +148,13 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0 },
-      tools: { hatchet: false, cloak: false, torch: false },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0 },
+      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false },
+      weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv'
+      maxHp: METERS.max,
+      talentPoints: 0, // +1 per goal, +1 per stone read, +1 per boss kill
+      talents: { hardy: false, sharp: false, keen: false }, // tier-1 only (Batch 2)
+      talentPanel: null, // open talent panel; the world holds still until dismissed
       nodes,
       stones,
       structures: [],
@@ -172,6 +179,10 @@ export function createWorld(seed) {
       eventsSeen: 0,
       nextEventAt: EVENTS.firstMin + rng() * (EVENTS.firstMax - EVENTS.firstMin),
       nextBoarAt: 18, // daytime boar director: first boar ~18 s into day 1
+      nextLurkerAt: 190, // day 2: the Wildwood wakes (lurker + spitter directors)
+      nextSpitterAt: 195,
+      clouds: [], // poison clouds {x, y, t, dur} left by Spitter shots
+      shots: [], // arcing spore shots in flight {x, y, tx, ty, t, dur}
       lastStandUsed: false,
       outcome: null,
       outcomeReason: '',
@@ -228,9 +239,41 @@ export function createWorld(seed) {
     const goal = state.goals.find((g) => g.id === id);
     if (!goal || goal.done) return 0;
     goal.done = true;
+    state.talentPoints += 1; // every goal pays a talent point
     addScore(10, state.player.x, state.player.y - 30);
     pushToast(`Goal — ${goal.label}  +10`, 'goal');
     return EVENT_GOAL;
+  }
+
+  /** Spend one talent point on a tier-1 talent (S1/C1/G1). Returns a short
+   *  result string for toasts/sounds. */
+  function buyTalent(id) {
+    const key = id === 'S1' || id === 's1' ? 'hardy'
+      : id === 'C1' || id === 'c1' ? 'sharp'
+        : id === 'G1' || id === 'g1' ? 'keen' : id;
+    const def = TALENTS[key];
+    if (!def) return { result: 'unknown', events: 0 };
+    if (state.talents[key]) return { result: 'already', events: 0 };
+    if (state.talentPoints < def.cost) return { result: 'need-points', events: 0 };
+    state.talentPoints -= def.cost;
+    state.talents[key] = true;
+    if (key === 'hardy') {
+      state.maxHp += def.maxHp;
+      state.meters.health = clamp(state.meters.health + def.maxHp, 0, state.maxHp);
+    }
+    pushToast(`${def.name} learned!`, 'goal');
+    return { result: 'bought', events: 0 };
+  }
+
+  /** Melee damage with the equipped weapon (+8 while Sharp Edge is learned).
+   *  'none' still swings the Hatchet when one is owned (tests and staging
+   *  set tools.hatchet directly). */
+  function meleeDamage() {
+    const base = state.weapon === 'hatchet' ? WEAPONS.hatchet.damage
+      : state.weapon === 'bow' ? WEAPONS.bow.meleeDamage
+        : state.weapon === 'shiv' ? WEAPONS.shiv.damage
+          : state.tools.hatchet ? WEAPONS.hatchet.damage : PLAYER.attackDamage;
+    return base + (state.talents.sharp ? TALENTS.sharp.attack : 0);
   }
 
   function completeStarter(id) {
@@ -336,10 +379,23 @@ export function createWorld(seed) {
     if (wolf.kind === 'alpha') {
       state.alphaDrivenOff = true;
       state.inventory.pelt += 1;
+      state.talentPoints += 1; // boss kill pays a talent point
       state.meters.ember = clamp(state.meters.ember + WOLF.alphaEmber, 0, METERS.max);
       addScore(WOLF.alphaScore, wolf.x, wolf.y);
       pushToast('The Grey Alpha falls! +1 Grey Pelt, Ember +20', 'goal');
       return completeGoal('alpha') | EVENT_GOAL;
+    }
+    if (wolf.kind === 'lurker') {
+      state.inventory.root += MONSTERS.lurker.root;
+      addScore(MONSTERS.lurker.killScore, wolf.x, wolf.y);
+      pushToast(`Rootlurker down! +${MONSTERS.lurker.root} root`, 'goal');
+      return 0;
+    }
+    if (wolf.kind === 'spitter') {
+      state.inventory.spores += MONSTERS.spitter.spores;
+      addScore(MONSTERS.spitter.killScore, wolf.x, wolf.y);
+      pushToast(`Spore Spitter down! +${MONSTERS.spitter.spores} spore sacs`, 'goal');
+      return 0;
     }
     if (wolf.kind === 'boar') {
       state.inventory.meat += MONSTERS.boar.meat;
@@ -376,9 +432,12 @@ export function createWorld(seed) {
   // -- wolves --
   function spawnWolf(kind, x, y, opts) {
     const o = opts || {};
-    const stats = kind === 'boar' ? MONSTERS.boar : kind === 'moth' ? MONSTERS.moth : null;
+    const stats = kind === 'boar' ? MONSTERS.boar
+      : kind === 'moth' ? MONSTERS.moth
+        : kind === 'lurker' ? MONSTERS.lurker
+          : kind === 'spitter' ? MONSTERS.spitter : null;
     const hp = kind === 'alpha' ? WOLF.alphaHp : stats ? stats.hp : WOLF.hp;
-    const mode = o.mode || (kind === 'boar' ? 'wander' : 'chase');
+    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : 'chase');
     const wolf = {
       id: nextWolfId,
       kind,
@@ -413,6 +472,15 @@ export function createWorld(seed) {
       orbitAngle: rng() * Math.PI * 2,
       diveT: 2 + rng() * 3,
       diveTime: 0,
+      // Lurker burrow / breach state (starts burrowed, mound only).
+      breachT: 0,
+      hitsTaken: 0,
+      pounceT: 0,
+      // Spitter ranged state.
+      spitT: 1 + rng() * 1.5,
+      // Spore Shiv poison on this monster (3 s, -3/s, ignores armour).
+      poisonT: 0,
+      poisonDps: 0,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -482,6 +550,25 @@ export function createWorld(seed) {
       const y = ISLAND.centre + Math.sin(angle) * radius;
       if (dist(x, y, state.player.x, state.player.y) < 450) continue;
       spawnWolf('boar', x, y, { mode: 'wander' });
+      return;
+    }
+  }
+
+  /** Day-2+ Wildwood ambient monsters: lurkers and spitters spawn in the
+   *  Wildwood ring (600-900 px from the centre), never near the keeper,
+   *  capped at 2 each. Day 1 stays untouched, so night 1 stays winnable. */
+  function spawnWildwoodAmbient(kind) {
+    const M = MONSTERS[kind];
+    let count = 0;
+    for (const w of state.wolves) if (w.kind === kind) count += 1;
+    if (count >= M.cap) return;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = M.spawnRingMin + rng() * (M.spawnRingMax - M.spawnRingMin);
+      const x = ISLAND.centre + Math.cos(angle) * radius;
+      const y = ISLAND.centre + Math.sin(angle) * radius;
+      if (dist(x, y, state.player.x, state.player.y) < 450) continue;
+      spawnWolf(kind, x, y, kind === 'lurker' ? { mode: 'burrowed' } : { mode: 'chase' });
       return;
     }
   }
@@ -663,10 +750,131 @@ export function createWorld(seed) {
     return 0;
   }
 
+  /** Rootlurker: burrowed it is only a dirt mound, crawling slowly
+   *  underground (never on the minimap). Inside 180 px it breaches — a
+   *  0.5 s warning ring, then a fast pounce. Two hits while surfaced and
+   *  it digs in and relocates to ambush again; it will not breach within
+   *  200 px of a lit fire. Hitting the mound itself just makes it scoot. */
+  function updateLurker(wolf, dt, harmless) {
+    const L = MONSTERS.lurker;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    const nearFire = nearestLitFire(wolf.x, wolf.y);
+    const fireClose = nearFire && nearFire.d < L.fireKeepAway;
+
+    if (wolf.mode === 'breach') {
+      wolf.breachT -= dt;
+      if (wolf.breachT <= 0) {
+        wolf.mode = 'chase';
+        wolf.pounceT = 2;
+        wolf.hitsTaken = 0;
+      }
+      return 0;
+    }
+    if (wolf.mode === 'chase') {
+      wolf.pounceT -= dt;
+      const next = moveToward(wolf, state.player.x, state.player.y, L.pounceSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      checkTrap(wolf);
+      if (!state.wolves.includes(wolf)) return 0;
+      if (dp < 60 && wolf.biteT <= 0) {
+        wolf.biteT = WOLF.biteCooldown;
+        return damagePlayer(L.pounceDamage, 'lurker');
+      }
+      if (wolf.pounceT <= 0 || dp > L.surfacedGiveUp) {
+        reburrowLurker(wolf);
+      }
+      return 0;
+    }
+    // Burrowed: crawl slowly toward the keeper, never breaching by a fire —
+    // and never crawling onto a keeper it will not breach at.
+    if (!(dp <= L.breachRange && fireClose)) {
+      const next = moveToward(wolf, state.player.x, state.player.y, L.burrowSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+    }
+    if (!harmless && dp <= L.breachRange && !fireClose) {
+      wolf.mode = 'breach';
+      wolf.breachT = L.breachWarn;
+    }
+    return 0;
+  }
+
+  /** Dig in again and relocate to a fresh ambush spot in the Wildwood. */
+  function reburrowLurker(wolf) {
+    wolf.mode = 'burrowed';
+    wolf.hitsTaken = 0;
+    wolf.pounceT = 0;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 300 + rng() * 200;
+      const x = clamp(state.player.x + Math.cos(angle) * radius, 60, ISLAND.size - 60);
+      const y = clamp(state.player.y + Math.sin(angle) * radius, 60, ISLAND.size - 60);
+      if (zoneAt(x, y) !== 'wildwood') continue;
+      wolf.x = x;
+      wolf.y = y;
+      return;
+    }
+    // No Wildwood spot found: stay where it is, still burrowed.
+  }
+
+  /** Spore Spitter: keeps 220-300 px, retreating while it spits arcing
+   *  spore shots; a shot landing leaves a 3 s poison cloud. Closer than
+   *  120 px it panics and flees — it never fights in melee. */
+  function updateSpitter(wolf, dt, harmless) {
+    const S = MONSTERS.spitter;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    let next;
+    if (dp < S.fleeRange) {
+      // Panic: run straight away from the keeper, no spitting.
+      next = moveToward(wolf, wolf.x + (wolf.x - state.player.x), wolf.y + (wolf.y - state.player.y), S.fleeSpeed, dt);
+      wolf.mode = 'flee';
+    } else if (dp < S.spitRangeMin) {
+      // Too close to spit comfortably: back away to range.
+      next = moveToward(wolf, wolf.x + (wolf.x - state.player.x), wolf.y + (wolf.y - state.player.y), S.moveSpeed, dt);
+      wolf.mode = 'chase';
+    } else if (dp > S.spitRangeMax) {
+      next = moveToward(wolf, state.player.x, state.player.y, S.moveSpeed, dt);
+      wolf.mode = 'chase';
+    } else {
+      // In range: hold ground and spit.
+      next = { x: wolf.x, y: wolf.y };
+      wolf.mode = 'chase';
+    }
+    wolf.x = next.x;
+    wolf.y = next.y;
+    checkTrap(wolf);
+    if (!state.wolves.includes(wolf)) return 0;
+    if (!harmless && dp >= S.spitRangeMin && dp <= S.spitRangeMax) {
+      wolf.spitT -= dt;
+      if (wolf.spitT <= 0) {
+        wolf.spitT = S.spitInterval;
+        state.shots.push({
+          x: wolf.x, y: wolf.y, ox: wolf.x, oy: wolf.y,
+          tx: state.player.x, ty: state.player.y, // locked where the keeper stood
+          t: 0, dur: S.shotTravel,
+        });
+      }
+    } else {
+      wolf.spitT = Math.max(wolf.spitT, 0.5);
+    }
+    return 0;
+  }
+
   function updateWolf(wolf, dt, harmless) {
     if (wolf.biteT > 0) wolf.biteT -= dt;
     if (wolf.attackT > 0) wolf.attackT -= dt;
     if (wolf.hitFlash > 0) wolf.hitFlash = Math.max(0, wolf.hitFlash - dt * 2);
+
+    // Spore Shiv poison ticks on any monster, armour or no armour.
+    if (wolf.poisonT > 0) {
+      wolf.poisonT -= dt;
+      wolf.hp -= wolf.poisonDps * dt;
+      if (wolf.hp <= 0) {
+        killWolf(wolf);
+        return 0;
+      }
+    }
 
     if (wolf.tamed) {
       const foe = nearestWolf(wolf.x, wolf.y, WOLF.tameRange, false);
@@ -691,6 +899,9 @@ export function createWorld(seed) {
     // Batch 1 monsters run their own AI (boars cannot be tamed).
     if (wolf.kind === 'boar') return updateBoar(wolf, dt, harmless);
     if (wolf.kind === 'moth') return updateMoth(wolf, dt, harmless);
+    // Batch 2 monsters run their own AI too.
+    if (wolf.kind === 'lurker') return updateLurker(wolf, dt, harmless);
+    if (wolf.kind === 'spitter') return updateSpitter(wolf, dt, harmless);
 
     if (wolf.mode === 'stare') {
       wolf.stareT -= dt;
@@ -774,14 +985,15 @@ export function createWorld(seed) {
     const zone = zoneAt(node.x, node.y);
     const bonus = GATHER.zoneBonus[zone];
     const hatchet = state.tools.hatchet ? GATHER.hatchetBonus : 0;
+    const keen = state.talents.keen ? TALENTS.keen.gather : 0; // Keen Eye: +1 yield
     if (node.kind === 'tree') {
-      const got = GATHER.treeWood + hatchet + bonus;
+      const got = GATHER.treeWood + hatchet + bonus + keen;
       state.inventory.wood += got;
       state.woodGathered += got;
     } else if (node.kind === 'rock') {
-      state.inventory.stone += GATHER.rockStone + hatchet + bonus;
+      state.inventory.stone += GATHER.rockStone + hatchet + bonus + keen;
     } else {
-      state.inventory.berries += GATHER.bushBerries + bonus;
+      state.inventory.berries += GATHER.bushBerries + bonus + keen;
       state.inventory.fibre += GATHER.bushFibre;
     }
     node.alive = false;
@@ -835,6 +1047,7 @@ export function createWorld(seed) {
     if (state.meters.ember < BUILD.emberToReadStone) return { result: 'too-dim', events: 0 };
     stone.read = true;
     state.stonesRead += 1;
+    state.talentPoints += 1; // every memory stone pays a talent point
     state.meters.sanity = clamp(state.meters.sanity + METERS.sanityStone, 0, METERS.max);
     addScore(10, stone.x, stone.y - 40);
     state.stonePanel = { text: stone.text, index: stone.index };
@@ -869,6 +1082,39 @@ export function createWorld(seed) {
     return readStone(best);
   }
 
+  /** Deal a ranged bow hit (damage already includes Sharp Edge). */
+  function dealRangedHit(wolf) {
+    const damage = WEAPONS.bow.damage + (state.talents.sharp ? TALENTS.sharp.attack : 0);
+    state.player.attackT = WEAPONS.bow.cooldown;
+    state.player.chopAnim = 1;
+    wolf.hp -= damage;
+    wolf.hitFlash = 1;
+    wolf.aggro = true;
+    const d = dist(wolf.x, wolf.y, state.player.x, state.player.y) || 1;
+    wolf.x += ((wolf.x - state.player.x) / d) * 12;
+    wolf.y += ((wolf.y - state.player.y) / d) * 12;
+    // A brief arrow streak so the shot reads on screen.
+    state.particles.push({ x: wolf.x, y: wolf.y, z: 14, kind: 'spark', life: 0.25, maxLife: 0.25, size: 3, color: '#f2c94c' });
+    if (wolf.hp <= 0) return { result: wolf.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(wolf) };
+    return { result: 'shot', events: 0 };
+  }
+
+  /** Ranged attack with the Thorn Bow: click a monster within 320 px. */
+  function tryShootAt(wx, wy) {
+    if (state.weapon !== 'bow') return { result: 'need-bow', events: 0 };
+    let best = null;
+    let bestD = PLAYER.clickRadius;
+    for (const wolf of state.wolves) {
+      if (wolf.tamed) continue;
+      const d = dist(wx, wy, wolf.x, wolf.y);
+      if (d < bestD) { bestD = d; best = wolf; }
+    }
+    if (!best) return { result: 'nothing', events: 0 };
+    if (dist(state.player.x, state.player.y, best.x, best.y) > WEAPONS.bow.range) return { result: 'too-far', events: 0 };
+    if (state.player.attackT > 0) return { result: 'cooldown', events: 0 };
+    return dealRangedHit(best);
+  }
+
   function tryAttackAt(wx, wy) {
     let best = null;
     let bestD = PLAYER.clickRadius;
@@ -878,17 +1124,45 @@ export function createWorld(seed) {
       if (d < bestD) { bestD = d; best = wolf; }
     }
     if (!best) return { result: 'nothing', events: 0 };
-    if (dist(state.player.x, state.player.y, best.x, best.y) > PLAYER.attackRange) return { result: 'too-far', events: 0 };
+    const dp = dist(state.player.x, state.player.y, best.x, best.y);
+    // Thorn Bow: a click beyond melee range fires an arrow instead.
+    if (state.weapon === 'bow' && dp > PLAYER.attackRange && dp <= WEAPONS.bow.range) {
+      if (state.player.attackT > 0) return { result: 'cooldown', events: 0 };
+      return dealRangedHit(best);
+    }
+    if (dp > PLAYER.attackRange) return { result: 'too-far', events: 0 };
     if (state.player.attackT > 0) return { result: 'cooldown', events: 0 };
+    // Melee swings at the normal cadence whatever the weapon — the bow's
+    // 1.2 s cadence is for arrows, not for swinging it up close.
     state.player.attackT = PLAYER.attackCooldown;
     state.player.chopAnim = 1;
-    best.hp -= state.tools.hatchet ? PLAYER.hatchetDamage : PLAYER.attackDamage;
+    best.hp -= meleeDamage();
     best.hitFlash = 1;
     best.aggro = true;
+    // Spore Shiv: the hit applies spore poison (3 s, -3/s, ignores armour).
+    if (state.weapon === 'shiv') {
+      best.poisonT = WEAPONS.shiv.poisonSeconds;
+      best.poisonDps = WEAPONS.shiv.poisonDps;
+    }
+    // A burrowed Lurker hit on its mound just makes it scoot away underground.
+    if (best.kind === 'lurker' && best.mode === 'burrowed') {
+      const dd = dist(best.x, best.y, state.player.x, state.player.y);
+      const ux = dd > 0.01 ? (best.x - state.player.x) / dd : 1;
+      const uy = dd > 0.01 ? (best.y - state.player.y) / dd : 0;
+      best.x += ux * 120;
+      best.y += uy * 120;
+      if (best.hp <= 0) return { result: 'killed', events: killWolf(best) };
+      return { result: 'hit', events: 0 };
+    }
     const d = dist(best.x, best.y, state.player.x, state.player.y) || 1;
     best.x += ((best.x - state.player.x) / d) * 24;
     best.y += ((best.y - state.player.y) / d) * 24;
     if (best.hp <= 0) return { result: best.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(best) };
+    // Two surfaced hits and the Lurker digs in and relocates to ambush again.
+    if (best.kind === 'lurker' && best.mode === 'chase') {
+      best.hitsTaken += 1;
+      if (best.hitsTaken >= MONSTERS.lurker.hitsToReburrow) reburrowLurker(best);
+    }
     return { result: 'hit', events: 0 };
   }
 
@@ -963,20 +1237,33 @@ export function createWorld(seed) {
 
   function tryCraft(kind) {
     const cost = COSTS[kind];
-    if (!cost || (kind !== 'hatchet' && kind !== 'cloak' && kind !== 'torch')) return { result: 'unknown', events: 0 };
-    if (state.tools[kind]) return { result: 'already', events: 0 };
+    if (!cost || (kind !== 'hatchet' && kind !== 'cloak' && kind !== 'torch' && kind !== 'bow' && kind !== 'shiv')) {
+      return { result: 'unknown', events: 0 };
+    }
+    // Re-equipping a weapon already owned (e.g. back to the Hatchet after
+    // the Bow) costs nothing — only the first craft pays.
+    if (state.tools[kind]) {
+      if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') {
+        if (state.weapon === kind) return { result: 'already', events: 0 };
+        state.weapon = kind;
+        pushToast(`${kind === 'hatchet' ? 'Ember Hatchet' : kind === 'bow' ? 'Thorn Bow' : 'Spore Shiv'} equipped.`, 'info');
+        return { result: 'equipped', events: 0 };
+      }
+      return { result: 'already', events: 0 };
+    }
     if (!nearStructure('bench', PLAYER.benchRange)) return { result: 'need-bench', events: 0 };
     if (kind === 'torch' && !state.tools.hatchet) return { result: 'need-hatchet', events: 0 };
     if (!canAfford(cost)) return { result: 'need-resources', events: 0 };
     pay(cost);
     state.tools[kind] = true;
+    if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') state.weapon = kind; // one weapon at a time
     let events = completeGoal('tool');
     if (!state.discoveredCraft) {
       state.discoveredCraft = true;
       addScore(GATHER.discoveryBonus, state.player.x, state.player.y - 30);
       pushToast(`First craft! +${GATHER.discoveryBonus}`, 'info');
     }
-    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch' };
+    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv' };
     pushToast(`${names[kind]} crafted.`, 'goal');
     return { result: 'crafted', events };
   }
@@ -999,7 +1286,7 @@ export function createWorld(seed) {
     if (state.inventory.berries >= 2) {
       state.inventory.berries -= 2;
       state.meters.hunger = clamp(state.meters.hunger + METERS.mealHunger, 0, METERS.max);
-      state.meters.health = clamp(state.meters.health + METERS.mealHealth, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + METERS.mealHealth, 0, state.maxHp);
       state.meters.sanity = clamp(state.meters.sanity + METERS.mealSanity, 0, METERS.max);
       addScore(5, state.player.x, state.player.y - 30);
       pushToast('Cooked meal! +80 hunger, +12 health, +12 sanity.', 'info');
@@ -1008,7 +1295,7 @@ export function createWorld(seed) {
     if (state.inventory.meat >= 1) {
       state.inventory.meat -= 1;
       state.meters.hunger = clamp(state.meters.hunger + METERS.meatHunger, 0, METERS.max);
-      state.meters.health = clamp(state.meters.health + METERS.meatHealth, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + METERS.meatHealth, 0, state.maxHp);
       addScore(5, state.player.x, state.player.y - 30);
       pushToast('Cooked boar meat! +100 hunger, +8 health.', 'info');
       return { result: 'cooked', events: 0 };
@@ -1281,7 +1568,26 @@ export function createWorld(seed) {
       } else if (m.sanity > 0) {
         let regen = METERS.healthRegen;
         if (nearStructure('shelter', 160)) regen += METERS.shelterRegen;
-        m.health = clamp(m.health + regen * dt, 0, METERS.max);
+        m.health = clamp(m.health + regen * dt, 0, state.maxHp);
+      }
+
+      // -- poison clouds (Spore Spitter shots): -2 health/s, -1 sanity/s --
+      if (!state.outcome) {
+        const inCloud = state.clouds.some((c) => dist(player.x, player.y, c.x, c.y) < MONSTERS.spitter.cloudRadius);
+        if (inCloud) {
+          m.health -= MONSTERS.spitter.cloudHealth * dt;
+          m.sanity = clamp(m.sanity - MONSTERS.spitter.cloudSanity * dt, 0, METERS.max);
+          if (m.health <= 0) {
+            if (!state.lastStandUsed) {
+              state.lastStandUsed = true;
+              m.health = WOLF.lastStandHealth;
+              pushToast('Last Stand! The Ember flares and throws the wolves back.', 'warn');
+            } else {
+              m.health = 0;
+              events |= lose('slain');
+            }
+          }
+        }
       }
 
       // -- island-event director --
@@ -1291,6 +1597,21 @@ export function createWorld(seed) {
       if (state.phase === 'day' && state.elapsed >= state.nextBoarAt) {
         state.nextBoarAt = state.elapsed + 25 + rng() * 20;
         spawnBoarAmbient();
+      }
+
+      // -- day-2 Wildwood directors: lurkers and spitters, by day only.
+      // Day-spawned ones persist into the night, so the nights still have
+      // them — but the dusk/night wave hours do not stack fresh ambients
+      // on top of the wolf wave. Day 1 is untouched.
+      if (state.day >= 2 && state.phase === 'day') {
+        if (state.elapsed >= state.nextLurkerAt) {
+          state.nextLurkerAt = state.elapsed + 45 + rng() * 25;
+          spawnWildwoodAmbient('lurker');
+        }
+        if (state.elapsed >= state.nextSpitterAt) {
+          state.nextSpitterAt = state.elapsed + 45 + rng() * 25;
+          spawnWildwoodAmbient('spitter');
+        }
       }
     }
 
@@ -1307,6 +1628,26 @@ export function createWorld(seed) {
         wolf.state = wolf.mode === 'tamed' ? 'chase' : wolf.mode;
       }
       if (state.outcome) break;
+    }
+
+    // -- spore shots arc to their locked spot, then leave a poison cloud --
+    for (let i = state.shots.length - 1; i >= 0; i -= 1) {
+      const s = state.shots[i];
+      s.t += dt;
+      const f = Math.min(1, s.t / s.dur);
+      s.x = s.ox + (s.tx - s.ox) * f;
+      s.y = s.oy + (s.ty - s.oy) * f;
+      if (s.t >= s.dur) {
+        state.shots.splice(i, 1);
+        state.clouds.push({ x: s.tx, y: s.ty, t: 0, dur: MONSTERS.spitter.cloudSeconds });
+        if (!state.outcome && dist(state.player.x, state.player.y, s.tx, s.ty) < MONSTERS.spitter.cloudRadius) {
+          events |= damagePlayer(MONSTERS.spitter.sporeDamage, 'spitter');
+        }
+      }
+    }
+    for (let i = state.clouds.length - 1; i >= 0; i -= 1) {
+      state.clouds[i].t += dt;
+      if (state.clouds[i].t >= state.clouds[i].dur) state.clouds.splice(i, 1);
     }
 
     // -- derived display state --
@@ -1370,8 +1711,8 @@ export function createWorld(seed) {
 
   reset();
   return {
-    state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryInteract, tryBuild, tryCraft,
-    eatBerry, cookMeal, feedEmber, befriendWolf, toast: pushToast,
+    state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
+    buyTalent, eatBerry, cookMeal, feedEmber, befriendWolf, toast: pushToast,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,
   };
