@@ -8,7 +8,7 @@
 // shots. State contract mirrors world.js (defensive reads); island centre
 // 1700,1700, edge 1630, Meadow < 740, Wildwood < 1350; state.island wins.
 // ---------------------------------------------------------------------------
-import { BUILD, COSTS } from './config.js';
+import { BUILD, COSTS, STARTER_QUEST } from './config.js';
 import { nextUndoneGoal } from './world.js';
 
 export const SCREEN_TITLE = 'title';
@@ -5843,7 +5843,7 @@ export function createRenderer(canvas) {
   function drawTitle(state, best) {
     drawWorld(state);
     const tg = ctx.createLinearGradient(0, 0, 0, H);
-    tg.addColorStop(0, 'rgba(10, 12, 28, 0.62)');
+    tg.addColorStop(0, 'rgba(10, 12, 28, 0.45)');
     tg.addColorStop(0.55, 'rgba(10, 12, 28, 0.36)');
     tg.addColorStop(1, 'rgba(24, 14, 8, 0.55)');
     fill(tg);
@@ -5877,7 +5877,7 @@ export function createRenderer(canvas) {
     fill('rgba(242, 201, 76, 0.5)');
     rect(W / 2 - 90, 296, 180, 2);
     const w = 980;
-    const h = 238;
+    const h = 140;
     const x = (W - w) / 2;
     const y = 312;
     panel(x, y, w, h, 'rgba(14, 18, 30, 0.88)');
@@ -5886,19 +5886,18 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     const story = [
       'You wake on a wild island with nothing but a lantern — and the lantern is alive.',
-      'Feed your Ember wood (Q). By its light, read the five old stones and learn the way home.',
-      'Wolves hunt at night — fire keeps them back, or offer it berries (F) and it will fight beside you.',
-      'Read 3 memories, build the signal fire (Tab), and be rescued at dawn.',
-      'Build a workbench (Tab) and craft an Ember Hatchet (1) and a Thorn Cloak; deeper parts of the isle',
-      'pay more — and the Grey Alpha hunts from the second night.',
-      'Press L for the full Goals list — each goal is +10, and the island throws a surprise at you about once a minute.',
-      'WASD move · Shift sprint · Click chop / fight · E eat · C cook by the fire · Tab build',
-      '1-4 weapons · 5 torch · 6 eat · 7 salve · Q feed Ember · F befriend wolf · L goals · T talents · I pack · M map · N mute · P pause',
+      'Before tonight: chop 3 wood, build a campfire, survive the first night.',
+      'WASD move · Click chop / fight · Tab build · E eat',
+      'Press H for the full controls',
     ];
     for (let i = 0; i < story.length; i += 1) {
       ctx.fillText(story[i], W / 2, y + 32 + i * 21);
     }
     if (best > 0) text(`Best score ${best}`, W / 2, y + h - 12, 13, '#c8a24a', 'center', true);
+    text('Your first steps:', W / 2, y + h + 26, 15, '#f2c94c', 'center', true);
+    for (let i = 0; i < STARTER_QUEST.length; i += 1) {
+      text(`${i + 1}. ${STARTER_QUEST[i].label}`, W / 2, y + h + 48 + i * 21, 15, '#c8d0dc', 'center');
+    }
     text('Press Space or click to start — survive, remember, and signal for home', W / 2, 648, 18, '#f2c94c', 'center', true);
   }
 
