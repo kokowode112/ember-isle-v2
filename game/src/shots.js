@@ -1,16 +1,6 @@
-// Ember Isle v2 — screenshot staging for ?shot=start|day|night|end&seed=1.
-// Jumps a fresh world into a staged state (deterministic for a fixed seed)
-// via the world's staging helpers or direct mutation; never calls
-// world.step. Shots stage at the eastern shore (Wildwood edge, zoom 0.7)
-// so sea, foam and stars are in frame.
-//   start — dawn cover: campfire + bench, stocked pack, wolf, stone.
-//   day   — midday, campfire + bench, stocked inventory, mid-chop.
-//   night — night, Ember light pool, wolves at the treeline, Grey Alpha,
-//           campfire ring, a tamed wolf at the keeper's side.
-//   end   — victory at dawn: rescue ship, run summary, NEW BEST.
 import { SCREEN_PLAY, SCREEN_WIN } from './render.js';
-import { DAY_LENGTH, GOALS, STARTER_QUEST, STONE_TEXTS } from './config.js'; // goals/quest/stones shared with the game
-import { zoneAt } from './world.js'; // the real zone test, beach exception included
+import { DAY_LENGTH, GOALS, STARTER_QUEST, STONE_TEXTS } from './config.js';
+import { zoneAt } from './world.js';
 
 const ISLAND = { cx: 1700, cy: 1700, radius: 1630, meadowR: 740, wildwoodR: 1350 };
 
@@ -230,8 +220,7 @@ function stageExplored(state) {
   const explored = new Set();
   const px = state.player.x;
   const py = state.player.y;
-  // Tight fog (Batch E): staged shots show a 5x5 explored patch, not a
-  // 13x13 flood — the map keeps its mystery.
+
   for (let gy = -2; gy <= 2; gy += 1) {
     for (let gx = -2; gx <= 2; gx += 1) {
       const wx = px + gx * cell;
@@ -270,8 +259,7 @@ export function stageShot(name, world) {
   state.ui.showGoals = false;
   state.ui.showInventory = false;
   state.ui.largeMap = false;
-  // Wake spot: the west beach, where the keeper washes ashore — sand,
-  // surf and the open sea in frame, zoomed out.
+
   state.player.x = ISLAND.cx - 1400;
   state.player.y = ISLAND.cy;
   state.shotZoom = 0.7;
@@ -290,16 +278,15 @@ export function stageShot(name, world) {
   else if (name === 'blend') scene = stageBlend(world, state);
   else if (name === 'creatures') scene = stageCreatures(world, state);
   else scene = stageStart(world, state);
-  // Zone label follows the staged spot — the real zone test, so the
-  // beach stages as Meadow, not Deep Isle (radius alone would lie).
+
   state.zone = zoneAt(state.player.x, state.player.y);
   stageExplored(state);
   return scene;
 }
 
 function stageStart(world, state) {
-  setTime(world, state, 170); // dawn light
-  state.phaseT = 13; // dawn well under way: bright morning, not night-dark
+  setTime(world, state, 170);
+  state.phaseT = 13;
   state.elapsed = 8;
   state.day = 1;
   setMeters(state, { health: 100, hunger: 85, stamina: 100, sanity: 90, ember: 80 });
@@ -316,8 +303,7 @@ function stageStart(world, state) {
   state.outcome = null;
   state.outcomeReason = '';
   state.newBest = false;
-  // The cover at its most complete: campfire + bench, stocked pack,
-  // a wolf at the treeline and a memory stone in frame.
+
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
   if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
   state.wolves = [{
@@ -341,7 +327,7 @@ function stageStart(world, state) {
 }
 
 function stageDay(world, state) {
-  setTime(world, state, 40); // midday
+  setTime(world, state, 40);
   state.elapsed = 420;
   state.day = 1;
   setMeters(state, { health: 96, hunger: 78, stamina: 88, sanity: 92, ember: 74 });
@@ -353,17 +339,15 @@ function stageDay(world, state) {
   const py = state.player.y;
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
   if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
-  // Batch C: the new buildings in frame — a watchtower behind the keeper,
-  // a ripe farm and a reinforced trap beside the fire, a fence run below.
+
   placeStructure(world, state, 'watchtower', px - 140, py - 160);
   placeStructure(world, state, 'farm', px + 260, py + 130);
   const farm = state.structures.find((st) => st.kind === 'farm');
-  if (farm) farm.berries = 3; // a ripe crop in frame
+  if (farm) farm.berries = 3;
   placeStructure(world, state, 'rtrap', px + 220, py - 60);
   placeStructure(world, state, 'fence', px + 60, py + 220);
   placeStructure(world, state, 'fence', px + 130, py + 230);
-  // Mid-chop at a shore-side tree: the nearest tree may sit inland, so pull
-  // it to the keeper instead of dragging the keeper off the shore.
+
   const tree = nearestNode(state, 'tree');
   if (tree) {
     if (Math.hypot(tree.x - ISLAND.cx, tree.y - ISLAND.cy) < 650) {
@@ -375,9 +359,9 @@ function stageDay(world, state) {
     state.player.facing = tree.x > state.player.x ? 1 : -1;
     state.player.attackT = 0.2;
     state.player.gatherT = 0.2;
-    state.player.chopAnim = 0.5; // the renderer reads chopAnim first, not attackT
+    state.player.chopAnim = 0.5;
   }
-  // A few other trees already gathered, to show progress.
+
   let cleared = 0;
   for (const n of state.nodes) {
     if (cleared >= 3) break;
@@ -412,7 +396,7 @@ function stageDay(world, state) {
 }
 
 function stageNight(world, state) {
-  setTime(world, state, 140); // deep night
+  setTime(world, state, 140);
   state.elapsed = 1560;
   state.day = 2;
   setMeters(state, { health: 82, hunger: 60, stamina: 70, sanity: 55, ember: 62 });
@@ -441,10 +425,7 @@ function stageNight(world, state) {
     state.wolves = wave;
     state.banner = { text: 'Night 2 — 5 wolves', t: 4 };
   }
-  // Pull the wave in to the light pool's edge so the shot shows them staring
-  // (the live spawn radius is 500–700, invisible in the dark). Screen-space
-  // ring around the keeper, converted back to world coords (iso inverse);
-  // ring radii are screen px, so they are unzoomed by the shot zoom.
+
   const z = state.shotZoom || 1;
   const ring = [
     { a: -2.6, r: 150 / z }, { a: -1.9, r: 170 / z }, { a: -0.6, r: 150 / z }, { a: 0.4, r: 185 / z }, { a: 1.3, r: 165 / z },
@@ -465,14 +446,13 @@ function stageNight(world, state) {
     w.wanderY = w.y;
   }
   state.banner = { text: 'Night 2 — 5 wolves', t: 4 };
-  // A tamed wolf friend at the keeper's side.
+
   state.wolves.push({
     id: 900, kind: 'wolf', x: px + 66, y: py + 64, hp: 60, maxHp: 60, mode: 'tamed',
     stareT: 0, wave: false, tamed: true, biteT: 0, attackT: 0, fleeT: 0, aggro: false,
     wanderX: px + 66, wanderY: py + 64, wanderT: 0,
   });
-  // Batch 5: the Hollow Warden looms at the edge of the light, mid-fight —
-  // its broken sword raised, chest flame burning, boss bar up.
+
   state.wolves.push({
     id: 901, kind: 'warden', x: px + 120, y: py - 150, hp: 840, maxHp: 1200,
     mode: 'chase', stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0,
@@ -484,8 +464,7 @@ function stageNight(world, state) {
   });
   state.wardenSpawned = true;
   state.wardenActive = true;
-  // Endgame gear on display: the Warden's Blade in hand, the Warden's
-  // Plate worn, a Heart in the pack.
+
   state.tools.blade = true;
   state.tools.wardplate = true;
   state.weapon = 'blade';
@@ -522,7 +501,7 @@ function stageNight(world, state) {
 }
 
 function stageFish(world, state) {
-  setTime(world, state, 60); // late afternoon on the beach
+  setTime(world, state, 60);
   state.elapsed = 900;
   state.day = 2;
   setMeters(state, { health: 92, hunger: 62, stamina: 80, sanity: 88, ember: 66 });
@@ -534,7 +513,7 @@ function stageFish(world, state) {
   const px = state.player.x;
   const py = state.player.y;
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 130, py + 90);
-  // Rod in hand, line out past the shore, a bite on — bobber dipping.
+
   state.tools.rod = true;
   const dCentre = Math.hypot(px - ISLAND.cx, py - ISLAND.cy) || 1;
   const dirX = (px - ISLAND.cx) / dCentre;
@@ -564,10 +543,8 @@ function stageFish(world, state) {
 }
 
 function stageBlend(world, state) {
-  // Verification-only (Batch T): stand on the northern rings, midway
-  // between the Meadow->Wildwood ring (r 740) and the Wildwood->Deep
-  // ring (r 1350), so both transition bands are in frame at once.
-  setTime(world, state, 40); // midday, flat light for the colours
+
+  setTime(world, state, 40);
   state.elapsed = 600;
   state.day = 1;
   setMeters(state, { health: 100, hunger: 80, stamina: 90, sanity: 95, ember: 70 });
@@ -595,11 +572,8 @@ function stageBlend(world, state) {
 }
 
 function stageCreatures(world, state) {
-  // Verification-only (Batch M): the keeper in a meadow clearing with
-  // one of each headline creature in a tight row, at full zoom, so the
-  // redrawn models read clearly: a chasing wolf (open jaw), a boar in
-  // windup (head lowered), the Grey Alpha, and an enraged Warden.
-  setTime(world, state, 40); // midday, flat light for the models
+
+  setTime(world, state, 40);
   state.elapsed = 420;
   state.day = 1;
   setMeters(state, { health: 100, hunger: 80, stamina: 90, sanity: 95, ember: 70 });
@@ -618,15 +592,13 @@ function stageCreatures(world, state) {
   state.nightsSurvived = 1;
   state.friends = 0;
   state.woodGathered = 20;
-  // Staged on the west beach (the known-good framing spot): the player
-  // stays at the spawn the cover shots use, creatures in a row around them.
+
   const px = ISLAND.cx - 1400;
   const py = ISLAND.cy;
   state.player.x = px;
   state.player.y = py;
   state.player.facing = 1;
-  // Idle, not walking: the live loop runs while the shot is captured, so
-  // moving=true would walk the keeper (and the camera) out of frame.
+
   state.player.moving = false;
   state.wolves = [
     { id: 1, kind: 'wolf', x: px + 200, y: py - 60, hp: 60, maxHp: 60, mode: 'chase', state: 'chase', facing: Math.PI, hitFlash: 0, stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true, wanderX: px + 200, wanderY: py - 60, wanderT: 0 },
@@ -638,8 +610,8 @@ function stageCreatures(world, state) {
 }
 
 function stageEnd(world, state) {
-  setTime(world, state, 170); // dawn of the rescue
-  state.phaseT = 13; // dawn well under way: bright morning
+  setTime(world, state, 170);
+  state.phaseT = 13;
   state.elapsed = 2640;
   state.day = 3;
   setMeters(state, { health: 88, hunger: 70, stamina: 80, sanity: 84, ember: 70 });

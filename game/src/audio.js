@@ -1,16 +1,3 @@
-// Ember Isle v2 — WebAudio sound synthesis. No audio files: every effect is
-// built from oscillators and filtered noise, so the game stays offline and
-// dependency-free. Calls are safe before any user gesture (the context is
-// created lazily and resumed on the first call) and no-op when audio is
-// unavailable. Mute is owned by main.js / input.js (N key) via setMuted();
-// this module never binds keys itself.
-//
-// API: createAudio() returns resume(), play(name) for the named effects
-// (chop, mine, pick, gather, cook, feed, tame, uiClick, goal, event, bite,
-// growl, craft, dawn, win, lose, crackle, error), the same as direct
-// methods, setMuted()/toggleMute()/isMuted()/`audio.muted`, setNight(),
-// startAmbient() (once, after start) and stopAmbient().
-
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -42,7 +29,6 @@ export function createAudio() {
     if (c && c.state === 'suspended') c.resume().catch(() => {});
   }
 
-  /** One oscillator blip: freq slides to freqEnd over dur seconds. */
   function tone({ freq = 440, freqEnd = 0, dur = 0.1, type = 'sine', vol = 0.3, delay = 0, attack = 0.005 }) {
     const c = ensure();
     if (!c || muted) return;
@@ -61,7 +47,6 @@ export function createAudio() {
     osc.stop(t0 + dur + 0.05);
   }
 
-  /** Filtered noise burst: the thud / crunch behind chop, mine and bites. */
   function noise({ dur = 0.1, vol = 0.3, freq = 1200, q = 1, type = 'lowpass', delay = 0 }) {
     const c = ensure();
     if (!c || muted || !noiseBuf) return;
@@ -84,7 +69,6 @@ export function createAudio() {
     src.stop(t0 + dur + 0.05);
   }
 
-  /** Two-note chime; `notes` are [freq, delay] pairs. */
   function chime(notes, type, vol) {
     for (const [freq, delay] of notes) {
       tone({ freq, dur: 0.35, type: type || 'triangle', vol: vol || 0.22, delay });
@@ -113,43 +97,43 @@ export function createAudio() {
     get muted() {
       return muted;
     },
-    /** Axe thunk: low noise crunch + woody knock. */
+
     chop() {
       resume();
       noise({ dur: 0.09, vol: 0.35, freq: 900 });
       tone({ freq: 180, freqEnd: 70, dur: 0.08, type: 'triangle', vol: 0.3 });
     },
-    /** Pick on stone: brighter click + tick. */
+
     mine() {
       resume();
       noise({ dur: 0.06, vol: 0.3, freq: 3200, type: 'highpass' });
       tone({ freq: 900, freqEnd: 500, dur: 0.05, type: 'square', vol: 0.12 });
     },
-    /** Berry / fibre pickup pop. */
+
     pick() {
       resume();
       tone({ freq: 520, freqEnd: 880, dur: 0.09, type: 'sine', vol: 0.25 });
     },
-    /** Gather success: pop + soft blip. */
+
     gather() {
       resume();
       tone({ freq: 440, freqEnd: 660, dur: 0.08, type: 'triangle', vol: 0.22 });
       tone({ freq: 660, freqEnd: 990, dur: 0.1, type: 'sine', vol: 0.18, delay: 0.06 });
     },
-    /** Cooking sizzle: short noise wash + warm blip. */
+
     cook() {
       resume();
       noise({ dur: 0.5, vol: 0.16, freq: 5200, type: 'highpass' });
       tone({ freq: 300, freqEnd: 520, dur: 0.2, type: 'triangle', vol: 0.18, delay: 0.1 });
     },
-    /** Feeding the Ember: warm whoosh up + ember chime. */
+
     feed() {
       resume();
       noise({ dur: 0.35, vol: 0.14, freq: 700, q: 2, type: 'bandpass' });
       tone({ freq: 220, freqEnd: 440, dur: 0.3, type: 'sine', vol: 0.2, delay: 0.08 });
       tone({ freq: 660, dur: 0.25, type: 'triangle', vol: 0.14, delay: 0.22 });
     },
-    /** Befriending a wolf: soft harp arpeggio. */
+
     tame() {
       resume();
       chime([[523, 0], [659, 0.09], [784, 0.18], [1047, 0.27]], 'triangle', 0.18);
@@ -158,66 +142,66 @@ export function createAudio() {
       resume();
       tone({ freq: 700, dur: 0.05, type: 'square', vol: 0.08 });
     },
-    /** Dull error blip for failed actions. */
+
     error() {
       resume();
       tone({ freq: 160, freqEnd: 90, dur: 0.16, type: 'square', vol: 0.12 });
     },
-    /** Goal complete: bright two-note chime. */
+
     goal() {
       resume();
       chime([[784, 0], [1047, 0.1]], 'triangle', 0.24);
     },
-    /** Island event: wandering three-note chime. */
+
     event() {
       resume();
       chime([[587, 0], [740, 0.12], [880, 0.24]], 'sine', 0.2);
     },
-    /** Wolf bite: low growl + crunch. */
+
     bite() {
       resume();
       tone({ freq: 140, freqEnd: 55, dur: 0.28, type: 'sawtooth', vol: 0.32 });
       noise({ dur: 0.14, vol: 0.3, freq: 500 });
     },
-    /** Distant growl: low sawtooth wobble. */
+
     growl() {
       resume();
       tone({ freq: 90, freqEnd: 65, dur: 0.6, type: 'sawtooth', vol: 0.16 });
       tone({ freq: 95, freqEnd: 70, dur: 0.6, type: 'square', vol: 0.06, delay: 0.05 });
     },
-    /** Dawn: warm major chord. */
+
     dawn() {
       resume();
       chime([[262, 0], [330, 0.08], [392, 0.16], [523, 0.3]], 'triangle', 0.2);
     },
-    /** Victory: rising major arpeggio. */
+
     win() {
       resume();
       chime([[523, 0], [659, 0.12], [784, 0.24], [1047, 0.36], [1319, 0.5]], 'triangle', 0.22);
     },
-    /** Defeat: slow descending minor line. */
+
     lose() {
       resume();
       chime([[392, 0], [370, 0.25], [330, 0.5], [262, 0.8]], 'sine', 0.22);
     },
-    /** Crafting at the bench: bright hammer clink. */
+
     craft() {
       resume();
       tone({ freq: 880, dur: 0.08, type: 'triangle', vol: 0.2 });
       tone({ freq: 1174, dur: 0.14, type: 'triangle', vol: 0.16, delay: 0.07 });
       noise({ dur: 0.04, vol: 0.12, freq: 3000, type: 'highpass' });
     },
-    /** Wolf friend: same soft harp as tame(). */
+
     friend() {
       resume();
       chime([[587, 0], [880, 0.1]], 'triangle', 0.18);
     },
-    /** Pickup: same pop as pick(). */
+
     pickup() {
       resume();
       tone({ freq: 660, freqEnd: 990, dur: 0.09, type: 'sine', vol: 0.22 });
     },
-    /** Named dispatch for main.js: audio.play('chop') etc. Unknown names no-op. */
+
     play(name) {
       if (muted) return;
       const fn = api[name] || api[{ friend: 'tame', pickup: 'pick' }[name]];
@@ -225,11 +209,11 @@ export function createAudio() {
         try {
           fn.call(api);
         } catch {
-          // Audio is best-effort.
+
         }
       }
     },
-    /** Fire crackle: a burst of tiny random pops. */
+
     crackle() {
       const c = ensure();
       if (!c || muted) return;
@@ -238,7 +222,7 @@ export function createAudio() {
         noise({ dur: 0.03 + Math.random() * 0.04, vol: 0.08 + Math.random() * 0.1, freq: 2400 + Math.random() * 2400, type: 'bandpass', q: 3, delay: Math.random() * 0.5 });
       }
     },
-    /** Low ambient pad: two detuned triangles + slow filter breathing. */
+
     startAmbient() {
       const c = ensure();
       if (!c || ambient) return;
@@ -285,7 +269,7 @@ export function createAudio() {
         ambient.o2.stop();
         ambient.lfo.stop();
       } catch {
-        // Already stopped.
+
       }
       ambient = null;
     },
