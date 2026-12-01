@@ -11,18 +11,19 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang} (also state.inv), tools
-// {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots}, weapon ('none'|'hatchet'|'bow'|'shiv'), armour
-// ('none'|'cloak'|'mothwing'|'plate' — one at a time; tools.* is ownership, armour is what is worn),
-// accessories ['lamp','charm','boots'] (up to 2 — pick two of three), maxHp,
-// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist}, talentPanel, clouds [{x,y,t,dur}],
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart} (also state.inv), tools
+// {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots,blade,wardplate,compass}, weapon ('none'|'hatchet'|'bow'|'shiv'|'blade'), armour
+// ('none'|'cloak'|'mothwing'|'plate'|'wardplate' — one at a time; tools.* is ownership, armour is what is worn),
+// accessories ['lamp','charm','boots','compass'] (up to 2 — pick two of four), maxHp,
+// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist,secondwind,bane,masterkeeper}, talentPanel, clouds [{x,y,t,dur}],
 // shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
+// wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), lastStandUses,
 // nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
 // alive,active,regrowT,variant,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
-// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded'|'shell'|'disguise'|'reveal',state (mirror; tamed reads 'chase'),facing,hitFlash,
+// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat'|'crab'|'mimic'|'warden',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
+// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded'|'shell'|'disguise'|'reveal'|'dormant'|'sweep'|'fireline'|'return',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
 // lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
 // quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
@@ -45,7 +46,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  ARMOUR, BOOTS, BUILD, CHARM, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  ARMOUR, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -151,14 +152,15 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0 },
-      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false },
-      weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv'
-      armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak) | 'plate' (Stoneback Plate)
-      accessories: [], // equipped accessories, up to 2 of lamp / charm / boots
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0 },
+      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false },
+      weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv' | 'blade'
+      armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak) | 'plate' (Stoneback Plate) | 'wardplate' (Warden's Plate)
+      accessories: [], // equipped accessories, up to 2 of lamp / charm / boots / compass
       maxHp: METERS.max,
+      wardplateBonus: false, // the Warden's Plate +25 max HP is counted while it is worn
       talentPoints: 0, // +1 per goal, +1 per stone read, +1 per boss kill
-      talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false, slayer: false, herbalist: false }, // tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4)
+      talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false, slayer: false, herbalist: false, secondwind: false, bane: false, masterkeeper: false }, // tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4) + tier-4 capstones (Batch 5)
       talentPanel: null, // open talent panel; the world holds still until dismissed
       nodes,
       stones,
@@ -192,6 +194,11 @@ export function createWorld(seed) {
       clouds: [], // poison clouds {x, y, t, dur} left by Spitter shots
       shots: [], // arcing spore shots in flight {x, y, tx, ty, t, dur}
       lastStandUsed: false,
+      lastStandUses: 0, // Second Wind (S4) lets Last Stand trigger twice per run
+      wardenSpawned: false, // the Hollow Warden has appeared at its fixed point
+      wardenDefeated: false,
+      wardenActive: false, // a Warden fight is under way (boss bar + minimap)
+      compassSpot: null, // {x, y, taken} — the Memory Compass, once all 5 stones are read
       outcome: null,
       outcomeReason: '',
       won: false,
@@ -254,8 +261,9 @@ export function createWorld(seed) {
   }
 
   /** Spend a talent point. Tier-2 talents (S2/S3/C2/G2) and tier-3
-   *  talents (C3/G3) need their branch's tier-1 first. Returns a short
-   *  result string. */
+   *  talents (C3/G3) need their branch's tier-1 first; the tier-4
+   *  capstones (S4/C4/G4, Batch 5) cost 2 points and need 3 points
+   *  already spent in their own branch. Returns a short result string. */
   function buyTalent(id) {
     const key = id === 'S1' || id === 's1' ? 'hardy'
       : id === 'C1' || id === 'c1' ? 'sharp'
@@ -265,11 +273,19 @@ export function createWorld(seed) {
               : id === 'C2' || id === 'c2' ? 'swift'
                 : id === 'G2' || id === 'g2' ? 'efficient'
                   : id === 'C3' || id === 'c3' ? 'slayer'
-                    : id === 'G3' || id === 'g3' ? 'herbalist' : id;
+                    : id === 'G3' || id === 'g3' ? 'herbalist'
+                      : id === 'S4' || id === 's4' ? 'secondwind'
+                        : id === 'C4' || id === 'c4' ? 'bane'
+                          : id === 'G4' || id === 'g4' ? 'masterkeeper' : id;
     const def = TALENTS[key];
     if (!def) return { result: 'unknown', events: 0 };
     if (state.talents[key]) return { result: 'already', events: 0 };
     if (def.needs && !state.talents[def.needs]) return { result: 'need-tier1', events: 0 };
+    if (def.needsBranch) {
+      const spent = Object.keys(TALENTS)
+        .filter((k) => TALENTS[k].branch === def.needsBranch && state.talents[k]).length;
+      if (spent < def.branchNeed) return { result: 'need-branch', events: 0 };
+    }
     if (state.talentPoints < def.cost) return { result: 'need-points', events: 0 };
     state.talentPoints -= def.cost;
     state.talents[key] = true;
@@ -365,12 +381,20 @@ export function createWorld(seed) {
 
   /** One attack's damage against a target: Beast Slayer (C3) +25% vs
    *  wolves, boars and crabs; the Hunter's Charm crits 10% of attacks
-   *  for double damage. Returns { damage, crit }. */
+   *  for double damage. Against a boss (Grey Alpha, Hollow Warden) the
+   *  Warden's Blade adds +50% and Warden's Bane (C4) adds +100% — the
+   *  two stack additively (+150% together, x2.5). Returns { damage, crit }. */
   function attackDamageVs(target, base) {
     let damage = base;
     if (state.talents.slayer && (target.kind === 'wolf' || target.kind === 'alpha'
       || target.kind === 'boar' || target.kind === 'crab')) {
       damage = Math.round(damage * TALENTS.slayer.beastMult);
+    }
+    if (target.kind === 'alpha' || target.kind === 'warden') {
+      let bossBonus = 0;
+      if (state.weapon === 'blade') bossBonus += WEAPONS.blade.bossMult - 1;
+      if (state.talents.bane) bossBonus += TALENTS.bane.bossMult - 1;
+      if (bossBonus > 0) damage = Math.round(damage * (1 + bossBonus));
     }
     let crit = false;
     if (hasAccessory('charm') && rng() < CHARM.critChance) {
@@ -406,7 +430,8 @@ export function createWorld(seed) {
     const base = state.weapon === 'hatchet' ? WEAPONS.hatchet.damage
       : state.weapon === 'bow' ? WEAPONS.bow.meleeDamage
         : state.weapon === 'shiv' ? WEAPONS.shiv.damage
-          : state.tools.hatchet ? WEAPONS.hatchet.damage : PLAYER.attackDamage;
+          : state.weapon === 'blade' ? WEAPONS.blade.damage
+            : state.tools.hatchet ? WEAPONS.hatchet.damage : PLAYER.attackDamage;
     return base + (state.talents.sharp ? TALENTS.sharp.attack : 0);
   }
 
@@ -477,20 +502,16 @@ export function createWorld(seed) {
     return EVENT_OVER;
   }
 
-  /** EVENT_OVER on run end, EVENT_HIT on a survived hit, 0 if ignored. */
-  function damagePlayer(amount, source) {
-    if (state.outcome || state.player.invulnT > 0) return 0;
-    // Stoneback Plate: every hit lands 2 lighter (never below 1).
-    if (state.armour === 'plate') amount = Math.max(1, amount - ARMOUR.plate.reduction);
-    state.player.invulnT = 0.3;
-    state.player.hitFlash = 1;
-    state.meters.health -= amount;
-    state.shake = 7;
-    if (state.meters.health > 0) return EVENT_HIT;
-    // Lethal hit: Last Stand spends itself.
-    if (!state.lastStandUsed) {
-      state.lastStandUsed = true;
-      state.meters.health = WOLF.lastStandHealth;
+  /** Last Stand: a lethal blow (or starving / poison at 0 health) spends
+   *  itself instead of ending the run — once per run, twice with Second
+   *  Wind (S4). Returns true when it fired. */
+  function spendLastStand(withKnockback) {
+    const maxUses = state.talents.secondwind ? 2 : 1;
+    if (state.lastStandUses >= maxUses) return false;
+    state.lastStandUses += 1;
+    state.lastStandUsed = true;
+    state.meters.health = WOLF.lastStandHealth;
+    if (withKnockback) {
       for (const w of state.wolves) {
         if (w.tamed) continue;
         const d = dist(w.x, w.y, state.player.x, state.player.y);
@@ -502,9 +523,26 @@ export function createWorld(seed) {
           w.fleeT = 2;
         }
       }
-      pushToast('Last Stand! The Ember flares and throws the wolves back.', 'warn');
-      return EVENT_HIT;
     }
+    pushToast('Last Stand! The Ember flares and throws the wolves back.', 'warn');
+    return true;
+  }
+
+  /** EVENT_OVER on run end, EVENT_HIT on a survived hit, 0 if ignored. */
+  function damagePlayer(amount, source) {
+    if (state.outcome || state.player.invulnT > 0) return 0;
+    // Stoneback Plate: every hit lands 2 lighter; Warden's Plate: 4
+    // lighter (never below 1).
+    const reduction = state.armour === 'plate' ? ARMOUR.plate.reduction
+      : state.armour === 'wardplate' ? ARMOUR.wardplate.reduction : 0;
+    if (reduction > 0) amount = Math.max(1, amount - reduction);
+    state.player.invulnT = 0.3;
+    state.player.hitFlash = 1;
+    state.meters.health -= amount;
+    state.shake = 7;
+    if (state.meters.health > 0) return EVENT_HIT;
+    // Lethal hit: Last Stand spends itself.
+    if (spendLastStand(true)) return EVENT_HIT;
     state.meters.health = 0;
     return lose(source === 'starved' ? 'starved' : 'slain');
   }
@@ -520,6 +558,16 @@ export function createWorld(seed) {
       addScore(WOLF.alphaScore, wolf.x, wolf.y);
       pushToast('The Grey Alpha falls! +1 Grey Pelt, Ember +20', 'goal');
       return completeGoal('alpha') | EVENT_GOAL;
+    }
+    if (wolf.kind === 'warden') {
+      state.wardenDefeated = true;
+      state.wardenActive = false;
+      state.inventory.heart += MONSTERS.warden.heart;
+      state.inventory.wisp += MONSTERS.warden.wisp;
+      state.talentPoints += 1; // boss kill pays a talent point
+      addScore(MONSTERS.warden.killScore, wolf.x, wolf.y);
+      pushToast(`The Hollow Warden falls! +${MONSTERS.warden.heart} Warden's Heart, +${MONSTERS.warden.wisp} wisp-lights`, 'goal');
+      return EVENT_GOAL;
     }
     if (wolf.kind === 'wisp') {
       state.inventory.wisp += MONSTERS.wisp.wisp;
@@ -601,9 +649,10 @@ export function createWorld(seed) {
             : kind === 'wisp' ? MONSTERS.wisp
               : kind === 'bat' ? MONSTERS.bat
                 : kind === 'crab' ? MONSTERS.crab
-                  : kind === 'mimic' ? MONSTERS.mimic : null;
+                  : kind === 'mimic' ? MONSTERS.mimic
+                    : kind === 'warden' ? MONSTERS.warden : null;
     const hp = kind === 'alpha' ? WOLF.alphaHp : stats ? stats.hp : WOLF.hp;
-    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : kind === 'bat' ? 'circle' : kind === 'mimic' ? 'disguise' : 'chase');
+    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : kind === 'bat' ? 'circle' : kind === 'mimic' ? 'disguise' : kind === 'warden' ? 'dormant' : 'chase');
     const wolf = {
       id: nextWolfId,
       kind,
@@ -670,6 +719,26 @@ export function createWorld(seed) {
       // ("!") at 200 px without revealing it.
       revealT: 0,
       spotted: false,
+      // Hollow Warden state: dormant at its fixed point until a keeper
+      // comes within 300 px at night; summons wisps at 75/50/25% HP,
+      // sweeps in a 180° arc, and fires a ground fissure line every 10 s.
+      // Below 30% HP it enrages (faster, and a summon tick every 10 s).
+      summoned: !!o.summoned, // a wisp summoned by the Warden (cap: 4 alive)
+      enraged: false,
+      summonStage: 0,
+      summonT: 0,
+      sweepT: 0, // cooldown between sweeps
+      sweepTelegraph: 0, // the 0.8 s red-arc warning, counting down
+      sweepDirX: 1,
+      sweepDirY: 0,
+      firelineT: MONSTERS.warden.firelineInterval,
+      firelineTelegraph: 0, // the 0.8 s red-line warning, counting down
+      fireDirX: 1,
+      fireDirY: 0,
+      fireLockX: x,
+      fireLockY: y,
+      homeX: kind === 'warden' ? MONSTERS.warden.spawnX : x,
+      homeY: kind === 'warden' ? MONSTERS.warden.spawnY : y,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -1152,6 +1221,12 @@ export function createWorld(seed) {
       state.meters.sanity = clamp(state.meters.sanity - W.drainSanity * sanityDrainMult() * dt, 0, METERS.max);
       if (state.meters.sanity <= 0 && wolf.shriekT <= 0) {
         wolf.shriekT = W.shriekCooldown;
+        // The Warden's Plate makes the keeper immune to the shriek: it
+        // still cries out, but no damage lands while the plate is worn.
+        if (state.armour === 'wardplate') {
+          pushToast('The wisp shrieks — the Warden\'s Plate turns it aside!', 'info');
+          return 0;
+        }
         pushToast('The wisp shrieks as your mind empties!', 'warn');
         return damagePlayer(W.shriekDamage, 'wisp');
       }
@@ -1339,6 +1414,171 @@ export function createWorld(seed) {
     }
   }
 
+  /** The Hollow Warden wakes when a keeper comes within 300 px at night.
+   *  The fight is optional — the signal-fire rescue never needs it — but
+   *  its Heart crafts the endgame blade and plate. */
+  function activateWarden(wolf) {
+    if (wolf.kind !== 'warden' || wolf.mode !== 'dormant') return;
+    wolf.mode = 'chase';
+    wolf.aggro = true;
+    state.wardenActive = true;
+    state.banner = {
+      text: 'The Hollow Warden wakes — its hollow chest burns violet!',
+      sub: 'Dodge the red arc and the fire-line. Its Heart is worth the fight.',
+      t: 0,
+      dur: 4,
+    };
+    pushToast('The Hollow Warden wakes!', 'warn');
+  }
+
+  /** Summon wisps to aid the Warden: 2 at a time, at most 4 summoned
+   *  wisps alive at once, so the fight can never run away. */
+  function summonWardenWisps(wolf) {
+    const W = MONSTERS.warden;
+    let alive = 0;
+    for (const w of state.wolves) if (w.kind === 'wisp' && w.summoned) alive += 1;
+    const count = Math.min(W.summonCount, W.summonCap - alive);
+    if (count <= 0) return 0;
+    for (let i = 0; i < count; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      spawnWolf('wisp', wolf.x + Math.cos(angle) * 70, wolf.y + Math.sin(angle) * 70,
+        { mode: 'chase', summoned: true });
+    }
+    pushToast('The Warden summons Mist Wisps!', 'warn');
+    return count;
+  }
+
+  /** Hollow Warden: dormant it stands at its fixed point in the deepest
+   *  Deep Isle, a skeletal guardian with a violet flame in its chest.
+   *  Awake it chases at 150 (210 enraged), sweeps a 180° arc after a
+   *  0.8 s red-arc telegraph, fires a ground fissure line every 10 s
+   *  (telegraphed 0.8 s — step off the line), and summons 2 wisps at
+   *  75/50/25% HP. Below 30% HP it enrages: +40% speed and a summon
+   *  tick every 10 s. Flee past 700 px and it walks home and sleeps. */
+  function updateWarden(wolf, dt, harmless) {
+    const W = MONSTERS.warden;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+
+    if (wolf.mode === 'dormant') {
+      if (!harmless && state.phase === 'night' && dp <= W.triggerRange) activateWarden(wolf);
+      return 0;
+    }
+    if (wolf.mode === 'return') {
+      const next = moveToward(wolf, wolf.homeX, wolf.homeY, W.speed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      if (dist(wolf.x, wolf.y, wolf.homeX, wolf.homeY) < 60) {
+        wolf.mode = 'dormant';
+        state.wardenActive = false;
+      }
+      return 0;
+    }
+    // Enrage: below 30% HP, once, speed +40% and a summon tick every 10 s.
+    if (!wolf.enraged && wolf.hp <= wolf.maxHp * W.enrageAt) {
+      wolf.enraged = true;
+      wolf.summonT = W.enragedSummonInterval;
+      pushToast('The Hollow Warden enrages — faster, and the wisps come quicker!', 'warn');
+    }
+    // HP-threshold summons: 2 wisps at 75%, 50% and 25% HP.
+    while (wolf.summonStage < W.summonAt.length
+      && wolf.hp <= wolf.maxHp * W.summonAt[wolf.summonStage]) {
+      wolf.summonStage += 1;
+      summonWardenWisps(wolf);
+    }
+    // Enraged summon tick: every 10 s while enraged.
+    if (wolf.enraged) {
+      wolf.summonT -= dt;
+      if (wolf.summonT <= 0) {
+        wolf.summonT = W.enragedSummonInterval;
+        summonWardenWisps(wolf);
+      }
+    }
+
+    if (wolf.mode === 'sweep') {
+      wolf.sweepTelegraph -= dt;
+      if (wolf.sweepTelegraph <= 0) {
+        wolf.mode = 'chase';
+        wolf.sweepT = W.sweepCooldown;
+        // The arc lands: 180° in front of the Warden, out to 130 px.
+        const d = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+        if (d <= W.sweepRange && d > 0.01) {
+          const px = (state.player.x - wolf.x) / d;
+          const py = (state.player.y - wolf.y) / d;
+          if (px * wolf.sweepDirX + py * wolf.sweepDirY > 0) {
+            return damagePlayer(W.sweepDamage, 'warden');
+          }
+        }
+      }
+      return 0;
+    }
+    if (wolf.mode === 'fireline') {
+      wolf.firelineTelegraph -= dt;
+      if (wolf.firelineTelegraph <= 0) {
+        wolf.mode = 'chase';
+        wolf.firelineT = W.firelineInterval;
+        // The fissure fires along the locked line: the keeper burns only
+        // when standing close to the line itself — step off it to dodge.
+        const ax = wolf.x;
+        const ay = wolf.y;
+        const bx = wolf.fireLockX;
+        const by = wolf.fireLockY;
+        const abx = bx - ax;
+        const aby = by - ay;
+        const len2 = abx * abx + aby * aby;
+        let t = 0;
+        if (len2 > 0.01) {
+          t = ((state.player.x - ax) * abx + (state.player.y - ay) * aby) / len2;
+          t = Math.max(0, Math.min(1, t));
+        }
+        const cx = ax + abx * t;
+        const cy = ay + aby * t;
+        if (dist(state.player.x, state.player.y, cx, cy) <= W.firelineWidth) {
+          pushFloater(state.player.x, state.player.y - 30, 'Fissure!');
+          return damagePlayer(W.firelineDamage, 'warden');
+        }
+      }
+      return 0;
+    }
+
+    if (harmless) return 0;
+    // Leash: flee past 700 px and the Warden walks home and sleeps.
+    if (dp > W.leashRange) {
+      wolf.mode = 'return';
+      state.wardenActive = false;
+      return 0;
+    }
+    // Sweep: inside 130 px, every 3 s, a 0.8 s red-arc telegraph first.
+    if (wolf.sweepT > 0) wolf.sweepT -= dt;
+    if (dp <= W.sweepRange && wolf.sweepT <= 0) {
+      wolf.mode = 'sweep';
+      wolf.sweepTelegraph = W.sweepTelegraph;
+      const d = dp || 1;
+      wolf.sweepDirX = (state.player.x - wolf.x) / d;
+      wolf.sweepDirY = (state.player.y - wolf.y) / d;
+      return 0;
+    }
+    // Fire-line: every 10 s, a 0.8 s red-line telegraph toward where the
+    // keeper stands, then the fissure fires along that locked line.
+    wolf.firelineT -= dt;
+    if (wolf.firelineT <= 0) {
+      wolf.mode = 'fireline';
+      wolf.firelineTelegraph = W.firelineTelegraph;
+      const d = dp || 1;
+      wolf.fireDirX = (state.player.x - wolf.x) / d;
+      wolf.fireDirY = (state.player.y - wolf.y) / d;
+      wolf.fireLockX = state.player.x;
+      wolf.fireLockY = state.player.y;
+      return 0;
+    }
+    // Chase: straight at the keeper, fire and trees be damned, like the Alpha.
+    const speed = wolf.enraged ? W.enragedSpeed : W.speed;
+    const next = moveToward(wolf, state.player.x, state.player.y, speed, dt);
+    wolf.x = next.x;
+    wolf.y = next.y;
+    checkTrap(wolf);
+    return 0;
+  }
+
   function updateWolf(wolf, dt, harmless) {
     if (wolf.biteT > 0) wolf.biteT -= dt;
     if (wolf.attackT > 0) wolf.attackT -= dt;
@@ -1398,6 +1638,8 @@ export function createWorld(seed) {
     // Batch 4 monsters run their own AI too.
     if (wolf.kind === 'crab') return updateCrab(wolf, dt, harmless);
     if (wolf.kind === 'mimic') return updateMimic(wolf, dt, harmless);
+    // Batch 5 boss: the Hollow Warden runs its own AI too.
+    if (wolf.kind === 'warden') return updateWarden(wolf, dt, harmless);
 
     if (wolf.mode === 'stare') {
       wolf.stareT -= dt;
@@ -1544,7 +1786,11 @@ export function createWorld(seed) {
     stone.read = true;
     state.stonesRead += 1;
     state.talentPoints += 1; // every memory stone pays a talent point
-    state.meters.sanity = clamp(state.meters.sanity + METERS.sanityStone, 0, METERS.max);
+    // Master Keeper (G4): a stone pays an extra talent point (2 per stone).
+    if (state.talents.masterkeeper) state.talentPoints += 1;
+    // The Memory Compass, worn, restores +10 sanity extra on a stone read.
+    const stoneSanity = METERS.sanityStone + (hasAccessory('compass') ? COMPASS.stoneSanity : 0);
+    state.meters.sanity = clamp(state.meters.sanity + stoneSanity, 0, METERS.max);
     addScore(10, stone.x, stone.y - 40);
     state.stonePanel = { text: stone.text, index: stone.index };
     let events = 0;
@@ -1562,6 +1808,11 @@ export function createWorld(seed) {
       state.stoneBlessing = true;
       addScore(50, stone.x, stone.y - 40);
       pushToast("All five memories! The keeper's blessing: Ember burns slower. +50", 'goal');
+      // The Memory Compass appears at the spawn point (the island centre).
+      if (!state.compassSpot) {
+        state.compassSpot = { x: ISLAND.centre, y: ISLAND.centre, taken: false };
+        pushToast('Something glints at the spawn point — a Memory Compass!', 'goal');
+      }
     }
     return { result: 'read', events };
   }
@@ -1592,6 +1843,8 @@ export function createWorld(seed) {
     wolf.hp -= damage;
     wolf.hitFlash = 1;
     wolf.aggro = true;
+    // An arrow into the dormant Warden wakes it too.
+    if (wolf.kind === 'warden' && wolf.mode === 'dormant') activateWarden(wolf);
     if (struck.crit) pushFloater(wolf.x, wolf.y - 30, 'CRIT!');
     if (damage <= 0) pushFloater(wolf.x, wolf.y - 30, 'Shell!');
     if (wolf.kind === 'mimic' && wolf.mode === 'disguise') revealMimic(wolf);
@@ -1657,8 +1910,31 @@ export function createWorld(seed) {
     best.hp -= damage;
     best.hitFlash = 1;
     best.aggro = true;
+    // Striking the dormant Warden wakes it — the fight starts here.
+    if (best.kind === 'warden' && best.mode === 'dormant') activateWarden(best);
     if (struck.crit) pushFloater(best.x, best.y - 30, 'CRIT!');
     if (damage <= 0) pushFloater(best.x, best.y - 30, 'Shell!');
+    // Warden's Blade splash: a hit splashes 50% damage to other monsters
+    // within 60 px of the struck one (never tamed wolves, never a bat
+    // still circling overhead, never the sleeping Warden).
+    if (state.weapon === 'blade') {
+      const splash = Math.round(struck.damage * WEAPONS.blade.splashMult);
+      if (splash > 0) {
+        for (const other of [...state.wolves]) {
+          if (other === best || other.tamed) continue;
+          if (other.kind === 'bat' && other.mode !== 'grounded') continue;
+          if (other.kind === 'warden' && other.mode === 'dormant') continue;
+          if (dist(other.x, other.y, best.x, best.y) > WEAPONS.blade.splashRange) continue;
+          const splashDamage = crabHitDamage(other, splash, false);
+          other.hp -= splashDamage;
+          other.hitFlash = 1;
+          other.aggro = true;
+          if (other.kind === 'mimic' && other.mode === 'disguise') revealMimic(other);
+          if (other.hp <= 0) killWolf(other);
+          else maybeShell(other);
+        }
+      }
+    }
     // Striking a disguised mimic reveals it at once.
     if (best.kind === 'mimic' && best.mode === 'disguise') revealMimic(best);
     // Spore Shiv: the hit applies spore poison (3 s, -3/s, ignores armour) —
@@ -1771,23 +2047,52 @@ export function createWorld(seed) {
     return removed;
   }
 
+  /** Wear one armour: the Warden's Plate +25 max HP counts only while it
+   *  is worn — taking it off gives the bonus back, putting it on grants
+   *  it again (health follows the new cap). Other armours never stack. */
+  function setArmour(kind) {
+    if (state.armour === 'wardplate' && kind !== 'wardplate' && state.wardplateBonus) {
+      state.wardplateBonus = false;
+      state.maxHp -= ARMOUR.wardplate.maxHp;
+      state.meters.health = clamp(state.meters.health, 0, state.maxHp);
+    }
+    state.armour = kind;
+    if (kind === 'wardplate' && !state.wardplateBonus) {
+      state.wardplateBonus = true;
+      state.maxHp += ARMOUR.wardplate.maxHp;
+      state.meters.health = clamp(state.meters.health + ARMOUR.wardplate.maxHp, 0, state.maxHp);
+    }
+  }
+
   function tryCraft(kind) {
-    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp', 'plate', 'charm', 'boots'];
+    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp', 'plate', 'charm', 'boots', 'blade', 'wardplate', 'compass'];
+    // The Memory Compass is an exploration pickup, never bench-crafted:
+    // an owned compass that was put away re-seats free (oldest away).
+    if (kind === 'compass') {
+      if (!state.tools.compass) return { result: 'unknown', events: 0 };
+      if (state.accessories.includes('compass')) return { result: 'already', events: 0 };
+      const removed = slotAccessory('compass');
+      const names = { lamp: 'Lure Lamp', charm: "Hunter's Charm", boots: 'Boarhide Boots', compass: 'Memory Compass' };
+      pushToast(removed
+        ? `Memory Compass equipped — ${names[removed]} put away (only two accessories fit).`
+        : 'Memory Compass equipped.', 'info');
+      return { result: 'equipped', events: 0 };
+    }
     const cost = craftCost(kind);
     if (!cost || !allowed.includes(kind)) {
       return { result: 'unknown', events: 0 };
     }
-    // Armour is one at a time: owning all three, re-crafting one just
-    // re-equips it free — crafting the Stoneback Plate replaces the
-    // Thorn Cloak or the Mothwing Cloak (and back again), the three
-    // protections never stack.
-    if ((kind === 'cloak' || kind === 'mothwing' || kind === 'plate') && state.tools[kind]) {
+    // Armour is one at a time: owning all four, re-crafting one just
+    // re-equips it free — crafting the Warden's Plate replaces the
+    // Thorn Cloak, the Mothwing Cloak or the Stoneback Plate (and back
+    // again), the four protections never stack.
+    if ((kind === 'cloak' || kind === 'mothwing' || kind === 'plate' || kind === 'wardplate') && state.tools[kind]) {
       if (state.armour === kind) return { result: 'already', events: 0 };
-      state.armour = kind;
-      pushToast(`${kind === 'cloak' ? 'Thorn Cloak' : kind === 'mothwing' ? 'Mothwing Cloak' : 'Stoneback Plate'} equipped.`, 'info');
+      setArmour(kind);
+      pushToast(`${kind === 'cloak' ? 'Thorn Cloak' : kind === 'mothwing' ? 'Mothwing Cloak' : kind === 'plate' ? 'Stoneback Plate' : "Warden's Plate"} equipped.`, 'info');
       return { result: 'equipped', events: 0 };
     }
-    // Accessories: only two of lamp / charm / boots fit at once. An owned
+    // Accessories: only two of lamp / charm / boots / compass fit at once. An owned
     // accessory that was put away re-seats free (putting the oldest away).
     const ACCESSORIES = ['lamp', 'charm', 'boots'];
     if (ACCESSORIES.includes(kind)) {
@@ -1804,10 +2109,10 @@ export function createWorld(seed) {
     // Re-equipping a weapon already owned (e.g. back to the Hatchet after
     // the Bow) costs nothing — only the first craft pays.
     if (state.tools[kind]) {
-      if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') {
+      if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv' || kind === 'blade') {
         if (state.weapon === kind) return { result: 'already', events: 0 };
         state.weapon = kind;
-        pushToast(`${kind === 'hatchet' ? 'Ember Hatchet' : kind === 'bow' ? 'Thorn Bow' : 'Spore Shiv'} equipped.`, 'info');
+        pushToast(`${kind === 'hatchet' ? 'Ember Hatchet' : kind === 'bow' ? 'Thorn Bow' : kind === 'shiv' ? 'Spore Shiv' : "Warden's Blade"} equipped.`, 'info');
         return { result: 'equipped', events: 0 };
       }
       return { result: 'already', events: 0 };
@@ -1817,8 +2122,8 @@ export function createWorld(seed) {
     if (!canAfford(cost)) return { result: 'need-resources', events: 0 };
     pay(cost);
     state.tools[kind] = true;
-    if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') state.weapon = kind; // one weapon at a time
-    if (kind === 'cloak' || kind === 'mothwing' || kind === 'plate') state.armour = kind; // one armour at a time
+    if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv' || kind === 'blade') state.weapon = kind; // one weapon at a time
+    if (kind === 'cloak' || kind === 'mothwing' || kind === 'plate' || kind === 'wardplate') setArmour(kind); // one armour at a time
     if (ACCESSORIES.includes(kind)) {
       const removed = slotAccessory(kind);
       if (removed) {
@@ -1832,7 +2137,7 @@ export function createWorld(seed) {
       addScore(GATHER.discoveryBonus, state.player.x, state.player.y - 30);
       pushToast(`First craft! +${GATHER.discoveryBonus}`, 'info');
     }
-    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv', mothwing: 'Mothwing Cloak', lamp: 'Lure Lamp', plate: 'Stoneback Plate', charm: "Hunter's Charm", boots: 'Boarhide Boots' };
+    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv', mothwing: 'Mothwing Cloak', lamp: 'Lure Lamp', plate: 'Stoneback Plate', charm: "Hunter's Charm", boots: 'Boarhide Boots', blade: "Warden's Blade", wardplate: "Warden's Plate" };
     pushToast(`${names[kind]} crafted.`, 'goal');
     return { result: 'crafted', events };
   }
@@ -2166,10 +2471,8 @@ export function createWorld(seed) {
       if (m.hunger <= 0) {
         m.health -= METERS.starveHealthDrain * dt;
         if (m.health <= 0) {
-          if (!state.lastStandUsed) {
-            state.lastStandUsed = true;
-            m.health = WOLF.lastStandHealth;
-            pushToast('Last Stand! The Ember flares and throws the wolves back.', 'warn');
+          if (spendLastStand(false)) {
+            // Last Stand spent itself instead of starving.
           } else {
             m.health = 0;
             events |= lose('starved');
@@ -2189,10 +2492,8 @@ export function createWorld(seed) {
           // The Mothwing Cloak halves the cloud's sanity drain too.
           m.sanity = clamp(m.sanity - MONSTERS.spitter.cloudSanity * sanityDrainMult() * dt, 0, METERS.max);
           if (m.health <= 0) {
-            if (!state.lastStandUsed) {
-              state.lastStandUsed = true;
-              m.health = WOLF.lastStandHealth;
-              pushToast('Last Stand! The Ember flares and throws the wolves back.', 'warn');
+            if (spendLastStand(false)) {
+              // Last Stand spent itself instead of the poison.
             } else {
               m.health = 0;
               events |= lose('slain');
@@ -2238,6 +2539,32 @@ export function createWorld(seed) {
           state.nextMimicAt = state.elapsed + 50 + rng() * 30;
           spawnDeepAmbient('mimic');
         }
+      }
+
+      // -- night-3+ Hollow Warden: one dormant guardian at its fixed
+      // point in the deepest Deep Isle. It wakes only when a keeper
+      // comes within 300 px at night, and never spawns during the final
+      // signal-fire defence wave — the fight is optional, the rescue
+      // path never needs it.
+      if (state.day >= 3 && state.phase === 'night' && !state.wardenSpawned
+        && !state.wardenDefeated && !state.finalWave && !state.rescuePending) {
+        state.wardenSpawned = true;
+        spawnWolf('warden', MONSTERS.warden.spawnX, MONSTERS.warden.spawnY, { mode: 'dormant' });
+        pushToast('Something stirs in the deepest Deep Isle…', 'warn');
+      }
+
+      // -- Memory Compass pickup: once all 5 stones are read it waits at
+      // the spawn point; walking over it seats it in an accessory slot
+      // (max 2 — the oldest accessory is put away, as always).
+      if (state.compassSpot && !state.compassSpot.taken
+        && dist(player.x, player.y, state.compassSpot.x, state.compassSpot.y) <= 70) {
+        state.compassSpot.taken = true;
+        state.tools.compass = true;
+        const removed = slotAccessory('compass');
+        const names = { lamp: 'Lure Lamp', charm: "Hunter's Charm", boots: 'Boarhide Boots' };
+        pushToast(removed
+          ? `Memory Compass found! It points to the unread stones and the bosses — ${names[removed]} put away.`
+          : 'Memory Compass found! It points to the unread stones and the bosses.', 'goal');
       }
     }
 

@@ -2252,3 +2252,337 @@ test('talent G3 Herbalist: needs Keen Eye first, then cooked meals pay +20%', ()
   assert.equal(state.meters.hunger, 100, 'crab meat 100 x1.2 clamps at 100');
   assert.equal(state.meters.health, 60, '8 health x1.2 -> 10');
 });
+
+// ---- Batch 5: Hollow Warden boss ----
+
+test('hollow warden: spawns dormant at its fixed Deep Isle point on night 3, wakes within 300px, never before night 3 or during the final wave', () => {
+  const world = createWorld(220);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // Night 2: no Warden, however long the night runs.
+  state.day = 2;
+  world.stageSetTime(120); // night
+  stepSeconds(world, 5);
+  assert.equal(state.wolves.filter((w) => w.kind === 'warden').length, 0, 'no Warden on night 2');
+  // Night 3: it appears, dormant, at its fixed point in the deepest Deep Isle.
+  state.day = 3;
+  stepSeconds(world, 1);
+  const warden = state.wolves.find((w) => w.kind === 'warden');
+  assert.ok(warden, 'the Warden should spawn on night 3');
+  assert.equal(warden.mode, 'dormant');
+  assert.equal(warden.hp, 600);
+  assert.equal(warden.maxHp, 600);
+  assert.equal(Math.round(warden.x), 2100);
+  assert.equal(Math.round(warden.y), 1820);
+  // Far away it stays asleep.
+  stepSeconds(world, 2);
+  assert.equal(warden.mode, 'dormant');
+  assert.equal(state.wardenActive, false);
+  // Walk within 300 px and the fight starts.
+  state.player.x = 2100 - 280;
+  state.player.y = 1820;
+  stepSeconds(world, 0.2);
+  assert.equal(warden.mode, 'chase');
+  assert.equal(state.wardenActive, true);
+  assert.ok(state.banner && /Warden wakes/.test(state.banner.text), 'waking shows a boss banner');
+
+  // A fresh world with the signal fire built: no Warden during the final wave.
+  const world2 = createWorld(221);
+  const s2 = world2.state;
+  s2.nextEventAt = 1e9;
+  s2.day = 3;
+  s2.signalBuilt = true;
+  s2.finalWave = true;
+  s2.rescuePending = true;
+  world2.stageSetTime(120);
+  stepSeconds(world2, 5);
+  assert.equal(s2.wolves.filter((w) => w.kind === 'warden').length, 0, 'no Warden during the final wave');
+});
+
+test('hollow warden: summons 2 wisps at 75/50/25% HP capped at 4 alive, enrages below 30%, sweeps and fires a fire-line', () => {
+  const world = createWorld(222);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0; // no health regen to mask the damage numbers
+  state.meters.health = 100;
+  const warden = world.spawnWolf('warden', state.player.x + 200, state.player.y, { mode: 'chase' });
+  // 75% HP: 2 wisps answer the call.
+  warden.hp = 450;
+  stepSeconds(world, 0.2);
+  let wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
+  assert.equal(wisps.length, 2, '75% HP summons 2 wisps');
+  assert.equal(warden.summonStage, 1);
+  // 50% HP: 2 more — the cap is 4 summoned wisps alive.
+  warden.hp = 300;
+  stepSeconds(world, 0.2);
+  wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
+  assert.equal(wisps.length, 4, '50% HP summons 2 more, up to the cap of 4');
+  // 25% HP: the cap holds, no fifth wisp.
+  warden.hp = 150;
+  stepSeconds(world, 0.2);
+  wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
+  assert.equal(wisps.length, 4, '25% HP summons nothing past the cap of 4');
+  // Below 30% HP it enrages.
+  assert.equal(warden.enraged, true, 'below 30% HP the Warden enrages');
+  // Clear the summoned wisps so their shrieks cannot mask the sweep/fire-line damage.
+  state.wolves = state.wolves.filter((w) => w.kind !== 'wisp');
+  state.meters.health = 100; // a wisp may already have shrieked for -10 above
+  // Sweep: the keeper stands inside the arc, the 0.8 s telegraph fires, then 15 lands.
+  state.player.x = warden.x + 100;
+  state.player.y = warden.y;
+  warden.mode = 'chase';
+  warden.sweepT = 0;
+  warden.sweepTelegraph = 0;
+  stepSeconds(world, 0.05);
+  assert.equal(warden.mode, 'sweep', 'inside 130 px the Warden winds up a sweep');
+  assert.ok(warden.sweepTelegraph > 0.7 && warden.sweepTelegraph <= 0.8, `sweep telegraph should be ~0.8 s, now ${warden.sweepTelegraph}`);
+  stepSeconds(world, 1);
+  assert.equal(state.meters.health, 85, 'the 180° sweep lands 15 on a keeper in front of it');
+  // Fire-line: the keeper stands on the locked line, the 0.8 s telegraph
+  // fires, then 10 lands.
+  warden.firelineT = 0;
+  stepSeconds(world, 0.2);
+  assert.equal(warden.mode, 'fireline', 'every 10 s the Warden lines up a fissure');
+  stepSeconds(world, 1);
+  assert.equal(state.meters.health, 75, 'standing on the fire-line burns for 10');
+});
+
+test('hollow warden: a keeper who steps off the fire-line dodges it, and fleeing past 700px sends it home to sleep', () => {
+  const world = createWorld(223);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0;
+  state.meters.health = 100;
+  const warden = world.spawnWolf('warden', state.player.x + 200, state.player.y, { mode: 'chase' });
+  warden.firelineT = 0;
+  stepSeconds(world, 0.2);
+  assert.equal(warden.mode, 'fireline');
+  // Step 200 px sideways, off the locked line, before it fires.
+  state.player.y += 200;
+  stepSeconds(world, 1);
+  assert.equal(state.meters.health, 100, 'off the line, the fissure misses entirely');
+  // Flee past the 700 px leash and the Warden walks home and sleeps again.
+  state.player.x = warden.x + 800;
+  state.player.y = warden.y;
+  stepSeconds(world, 0.5);
+  assert.equal(warden.mode, 'return', 'past the leash the Warden heads home');
+  stepSeconds(world, 12);
+  assert.equal(warden.mode, 'dormant', 'home again, the Warden sleeps');
+  assert.equal(state.wardenActive, false);
+});
+
+test('hollow warden: drops 1 Heart + 3 wisp-lights + 50 score + 1 talent point', () => {
+  const world = createWorld(224);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  const warden = world.spawnWolf('warden', state.player.x + 100, state.player.y, { mode: 'chase' });
+  warden.hp = 1;
+  const scoreBefore = state.score;
+  const pointsBefore = state.talentPoints;
+  assert.equal(world.tryAttackAt(warden.x, warden.y).result, 'killed');
+  assert.equal(state.inventory.heart, 1, 'a Warden\'s Heart drops');
+  assert.equal(state.inventory.wisp, 3, '3 wisp-lights drop');
+  assert.equal(state.score, scoreBefore + 50, '+50 score');
+  assert.equal(state.talentPoints, pointsBefore + 1, 'a boss kill pays a talent point');
+  assert.equal(state.wardenDefeated, true);
+  assert.equal(state.wardenActive, false);
+});
+
+// ---- Batch 5: Warden's Blade ----
+
+test("warden's blade: bench-crafted from a Heart, 60 attack with 50% splash, +50% vs bosses", () => {
+  const world = createWorld(225);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ heart: 1, stone: 6 });
+  assert.equal(world.tryCraft('blade').result, 'crafted');
+  assert.equal(state.tools.blade, true);
+  assert.equal(state.weapon, 'blade');
+  assert.equal(state.inventory.heart, 0, 'the Heart is spent');
+  // A boar (90 HP) takes 60; a wolf 40 px away takes the 30 splash.
+  const boar = world.spawnWolf('boar', state.player.x + 100, state.player.y, { mode: 'wander' });
+  const wolf = world.spawnWolf('wolf', state.player.x + 140, state.player.y, { mode: 'wander' });
+  assert.equal(world.tryAttackAt(boar.x, boar.y).result, 'hit');
+  assert.equal(boar.hp, 30, 'the Blade hits for 60');
+  assert.equal(wolf.hp, 30, 'the splash hits a monster 40 px away for 30');
+  // Against the Alpha: 60 x 1.5 = 90.
+  state.player.attackT = 0;
+  const alpha = world.spawnWolf('alpha', state.player.x + 100, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryAttackAt(alpha.x, alpha.y).result, 'hit');
+  assert.equal(alpha.hp, 420 - 90, 'the Blade hits a boss for 60 x 1.5 = 90');
+  // Re-crafting an owned Blade re-equips it free.
+  state.weapon = 'hatchet';
+  assert.equal(world.tryCraft('blade').result, 'equipped');
+  assert.equal(state.weapon, 'blade');
+});
+
+// ---- Batch 5: Warden's Plate ----
+
+test("warden's plate: bench-crafted from a Heart, +25 max HP, hits land 4 lighter, and the wisp shriek cannot hurt its wearer", () => {
+  const world = createWorld(226);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ heart: 1, shell: 2 });
+  assert.equal(world.tryCraft('wardplate').result, 'crafted');
+  assert.equal(state.tools.wardplate, true);
+  assert.equal(state.armour, 'wardplate');
+  assert.equal(state.maxHp, 125, 'max HP +25 while the plate is worn');
+  assert.equal(state.meters.health, 125, 'health rises with the new cap');
+  // Claw: 11 -> 7 through the plate. At night sanity stays pinned at 0,
+  // so health regen cannot mask the claw.
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0;
+  state.meters.health = 100;
+  const crab = world.spawnWolf('crab', state.player.x + 60, state.player.y, { mode: 'wander' });
+  crab.biteT = 0;
+  stepSeconds(world, 0.5);
+  assert.equal(state.meters.health, 93, 'an 11 claw should land as 7 through the plate');
+  // The crab has bitten once; send it away so its next claw cannot mask
+  // the shriek check below.
+  state.wolves = state.wolves.filter((w) => w.kind !== 'crab');
+  state.meters.health = 100;
+  // The wisp shriek at sanity 0: no damage while the plate is worn.
+  const wisp = world.spawnWolf('wisp', state.player.x + 50, state.player.y, { mode: 'chase' });
+  wisp.shriekT = 0;
+  stepSeconds(world, 1);
+  assert.equal(state.meters.health, 100, 'the shriek deals no damage through the plate');
+  assert.ok(state.toasts.some((t) => /turns it aside/.test(t.text)), 'the shriek should say the plate turned it aside');
+  // Swapping to the Stoneback Plate gives the +25 back; re-wearing the
+  // Warden's Plate (free) grants it again.
+  state.tools.plate = true;
+  assert.equal(world.tryCraft('plate').result, 'equipped');
+  assert.equal(state.armour, 'plate');
+  assert.equal(state.maxHp, 100, 'taking the plate off returns the +25');
+  assert.equal(world.tryCraft('wardplate').result, 'equipped');
+  assert.equal(state.armour, 'wardplate');
+  assert.equal(state.maxHp, 125, 're-wearing the plate grants the +25 again');
+});
+
+// ---- Batch 5: Memory Compass ----
+
+test('memory compass: appears at the spawn point after all 5 stones are read, seats in an accessory slot, and adds +10 sanity to a stone read', () => {
+  const world = createWorld(227);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.meters.ember = 100;
+  // Two accessories already worn: the compass will put the oldest away.
+  state.tools.lamp = true;
+  state.tools.charm = true;
+  state.accessories = ['lamp', 'charm'];
+  for (const stone of state.stones) {
+    state.player.x = stone.x;
+    state.player.y = stone.y;
+    assert.equal(world.tryInteract().result, 'read');
+    state.stonePanel = null;
+  }
+  assert.equal(state.stonesRead, 5);
+  assert.ok(state.compassSpot, 'the compass appears once all 5 stones are read');
+  assert.equal(state.compassSpot.taken, false);
+  // Walk over it at the spawn point.
+  state.player.x = state.compassSpot.x;
+  state.player.y = state.compassSpot.y;
+  stepSeconds(world, 0.2);
+  assert.equal(state.compassSpot.taken, true);
+  assert.equal(state.tools.compass, true);
+  assert.deepEqual(state.accessories, ['charm', 'compass'], 'the oldest accessory (lamp) is put away');
+  // A fresh stone read with the compass worn restores +10 sanity extra.
+  const stone = state.stones[0];
+  stone.read = false;
+  state.meters.sanity = 50;
+  state.player.x = stone.x;
+  state.player.y = stone.y;
+  assert.equal(world.tryInteract().result, 'read');
+  assert.equal(state.meters.sanity, 75, '15 base + 10 from the compass');
+});
+
+// ---- Batch 5 talents: tier-4 capstones (2 points, 3 in-branch) ----
+
+test('talent S4 Second Wind: needs 3 survival talents and 2 points, then Last Stand triggers twice per run', () => {
+  const world = createWorld(228);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0; // no health regen to mask the bites
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('secondwind').result, 'need-branch', 'no survival talents yet');
+  state.talentPoints = 4;
+  assert.equal(world.buyTalent('hardy').result, 'bought');
+  assert.equal(world.buyTalent('warm').result, 'bought');
+  assert.equal(world.buyTalent('keeper').result, 'bought');
+  assert.equal(world.buyTalent('secondwind').result, 'need-points', '3 in-branch, but only 1 point left for a 2-point talent');
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('secondwind').result, 'bought');
+  assert.equal(state.talentPoints, 0);
+  // A hunting wolf bites the keeper down, twice: Last Stand fires twice.
+  const wolf = world.spawnWolf('wolf', state.player.x + 50, state.player.y, { mode: 'chase', wave: true });
+  const waitFor = (pred, label) => {
+    for (let i = 0; i < 600; i += 1) {
+      world.step(STEP, IDLE, false);
+      if (pred()) return;
+    }
+    assert.ok(false, label);
+  };
+  state.meters.health = 5;
+  waitFor(() => state.meters.health === 20 && state.lastStandUses === 1, 'first Last Stand should fire');
+  state.meters.health = 5;
+  waitFor(() => state.meters.health === 20 && state.lastStandUses === 2, 'second Last Stand should fire');
+  // A third lethal bite ends the run — Second Wind is spent.
+  state.meters.health = 5;
+  waitFor(() => state.outcome === 'lost', 'a third lethal bite should end the run');
+  assert.equal(state.outcomeReason, 'slain');
+});
+
+test("talent C4 Warden's Bane: needs 3 combat talents and 2 points, then +100% damage vs bosses (x2.5 with the Blade)", () => {
+  const world = createWorld(229);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.talentPoints = 1;
+  assert.equal(world.buyTalent('bane').result, 'need-branch', 'no combat talents yet');
+  state.talentPoints = 5;
+  assert.equal(world.buyTalent('sharp').result, 'bought');
+  assert.equal(world.buyTalent('swift').result, 'bought');
+  assert.equal(world.buyTalent('slayer').result, 'bought');
+  assert.equal(world.buyTalent('bane').result, 'bought');
+  assert.equal(state.talentPoints, 0);
+  // Blade + Sharp Edge + Beast Slayer + Bane vs the Alpha:
+  // 60 + 8 = 68, x1.25 (slayer) = 85, x2.5 (blade +50%, bane +100%) = 213.
+  state.tools.blade = true;
+  state.weapon = 'blade';
+  const alpha = world.spawnWolf('alpha', state.player.x + 100, state.player.y, { mode: 'chase' });
+  assert.equal(world.tryAttackAt(alpha.x, alpha.y).result, 'hit');
+  assert.equal(alpha.hp, 420 - 213, 'blade + bane should hit the Alpha for 213');
+});
+
+test('talent G4 Master Keeper: needs 3 gather talents and 2 points, then each memory stone pays 2 talent points', () => {
+  const world = createWorld(230);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.meters.ember = 100;
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('masterkeeper').result, 'need-branch', 'no gather talents yet');
+  state.talentPoints = 5;
+  assert.equal(world.buyTalent('keen').result, 'bought');
+  assert.equal(world.buyTalent('efficient').result, 'bought');
+  assert.equal(world.buyTalent('herbalist').result, 'bought');
+  assert.equal(world.buyTalent('masterkeeper').result, 'bought');
+  assert.equal(state.talentPoints, 0);
+  const stone = state.stones[0];
+  state.player.x = stone.x;
+  state.player.y = stone.y;
+  assert.equal(world.tryInteract().result, 'read');
+  // 1 per stone + 1 from Master Keeper + 1 for completing the 'stone' goal.
+  assert.equal(state.talentPoints, 3, 'one stone pays 2 points with Master Keeper (+1 goal)');
+  assert.equal(state.stonesRead, 1);
+});

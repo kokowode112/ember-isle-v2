@@ -447,6 +447,28 @@ function stageNight(world, state) {
     stareT: 0, wave: false, tamed: true, biteT: 0, attackT: 0, fleeT: 0, aggro: false,
     wanderX: px + 66, wanderY: py + 64, wanderT: 0,
   });
+  // Batch 5: the Hollow Warden looms at the edge of the light, mid-fight —
+  // its broken sword raised, chest flame burning, boss bar up.
+  state.wolves.push({
+    id: 901, kind: 'warden', x: px + 120, y: py - 150, hp: 420, maxHp: 600,
+    mode: 'chase', stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0,
+    fleeT: 0, aggro: true, wanderX: px + 120, wanderY: py - 150, wanderT: 0,
+    enraged: false, summonStage: 1, summonT: 0, sweepT: 0, sweepTelegraph: 0,
+    sweepDirX: -0.7, sweepDirY: 0.7, firelineT: 6, firelineTelegraph: 0,
+    fireDirX: -0.7, fireDirY: 0.7, fireLockX: px, fireLockY: py,
+    homeX: px + 120, homeY: py - 150,
+  });
+  state.wardenSpawned = true;
+  state.wardenActive = true;
+  // Endgame gear on display: the Warden's Blade in hand, the Warden's
+  // Plate worn, a Heart in the pack.
+  state.tools.blade = true;
+  state.tools.wardplate = true;
+  state.weapon = 'blade';
+  state.armour = 'wardplate';
+  state.maxHp = 125;
+  state.wardplateBonus = true;
+  give(world, state, { heart: 1, wisp: 3 });
   let read = 0;
   for (const st of state.stones) {
     if (read >= 2) break;

@@ -118,6 +118,10 @@ export const COSTS = {
   plate: { shell: 3, fibre: 2 },
   charm: { fang: 1, fibre: 2 },
   boots: { meat: 2, fibre: 3 },
+  /** Batch 5: Warden's Blade (weapon) + Warden's Plate (armour), both
+   *  bench-crafted from the Hollow Warden's Heart. */
+  blade: { heart: 1, stone: 6 },
+  wardplate: { heart: 1, shell: 2 },
 };
 
 export const BUILD = {
@@ -263,6 +267,36 @@ export const MONSTERS = {
     fang: 1, // drops 1 mimic fang
     killScore: 20,
   },
+  /** Batch 5 boss: Hollow Warden — Deep Isle, night 3+, at a fixed point
+   *  in the deepest part of the ring (near the island edge). Approaching
+   *  within 300 px wakes it; the fight is optional, the rescue does not
+   *  need it. Every 25% HP lost it summons 2 Mist Wisps (at most 4
+   *  summoned wisps alive at once); below 30% HP it enrages. */
+  warden: {
+    hp: 600,
+    speed: 150, // enraged: 210
+    enragedSpeed: 210,
+    enrageAt: 0.3, // below 30% HP
+    triggerRange: 300, // approach this close and the fight starts
+    leashRange: 700, // flee past this and it walks home and sleeps again
+    spawnX: 2100, // fixed point in the deepest Deep Isle
+    spawnY: 1820,
+    sweepDamage: 15, // 180° frontal arc
+    sweepRange: 130, // arc reach
+    sweepTelegraph: 0.8, // red-arc warning before the sweep, seconds
+    sweepCooldown: 3, // seconds between sweeps
+    firelineDamage: 10, // ground fissure fire-line
+    firelineInterval: 10, // seconds between fire-lines
+    firelineTelegraph: 0.8, // red-line warning before it fires, seconds
+    firelineWidth: 45, // how close to the line the keeper must be to burn
+    summonAt: [0.75, 0.5, 0.25], // HP fractions that summon 2 wisps each
+    summonCount: 2,
+    summonCap: 4, // at most 4 summoned wisps alive at once
+    enragedSummonInterval: 10, // enraged: a summon tick every 10 s too
+    heart: 1, // drops 1 Warden's Heart
+    wisp: 3, // drops 3 wisp-lights
+    killScore: 50,
+  },
 };
 
 /** Batch 2 weapons: the Ember Hatchet stays the default melee weapon;
@@ -282,6 +316,16 @@ export const WEAPONS = {
     poisonSeconds: 3, // "spore poison": -3/s, ignores armour
     poisonDps: 3,
   },
+  /** Batch 5 weapon: Warden's Blade — 60 attack, +50% vs bosses, and a
+   *  hit splashes 50% damage to other monsters within 60 px. */
+  blade: {
+    damage: 60,
+    cooldown: 0.45,
+    range: 140,
+    bossMult: 1.5, // +50% damage vs bosses (stacks additively with C4)
+    splashRange: 60,
+    splashMult: 0.5,
+  },
 };
 
 /** Batch 3 equipment: Mothwing Cloak (armour) halves sanity drain and
@@ -292,6 +336,9 @@ export const ARMOUR = {
   /** Batch 4: Stoneback Plate — damage taken -2, immune to charge
    *  knockback and stun, move speed -10. */
   plate: { reduction: 2, speedPenalty: 10 },
+  /** Batch 5: Warden's Plate — max HP +25, damage taken -4, and the
+   *  wisp shriek (sanity-0) deals no damage while it is worn. */
+  wardplate: { maxHp: 25, reduction: 4 },
 };
 export const LAMP = { lightMult: 1.4 };
 
@@ -301,6 +348,12 @@ export const LAMP = { lightMult: 1.4 };
  *  telegraphs (boar windup, bat swoop). Only two accessories fit. */
 export const CHARM = { revealRange: 200, critChance: 0.1, critMult: 2 };
 export const BOOTS = { speed: 25, telegraphBonus: 0.3 };
+
+/** Batch 5 accessory: the Memory Compass appears at the spawn point once
+ *  all 5 memory stones are read. Worn, the minimap shows all unread
+ *  stones and the boss positions, and reading a stone restores +10 sanity
+ *  extra. It seats in an accessory slot like the others (max 2). */
+export const COMPASS = { stoneSanity: 10 };
 
 /** Talent tree: tier 1 in Batch 2, tier 2 in Batch 3, tier 3 in Batch 4
  *  (each tier-2/3 talent needs its branch's tier-1 first; the 2-point
@@ -316,6 +369,11 @@ export const TALENTS = {
   efficient: { id: 'efficient', branch: 'gather', name: 'Efficient Hands 巧手', cost: 1, tier: 2, needs: 'keen' },
   slayer: { id: 'slayer', branch: 'combat', name: 'Beast Slayer 猎兽者', cost: 1, tier: 3, needs: 'sharp', beastMult: 1.25 },
   herbalist: { id: 'herbalist', branch: 'gather', name: 'Herbalist 草药学', cost: 1, tier: 3, needs: 'keen', mealMult: 1.2 },
+  /** Batch 5 capstones: 2 points each, and each needs 3 points already
+   *  spent in its own branch. */
+  secondwind: { id: 'secondwind', branch: 'survival', name: 'Second Wind 再起', cost: 2, tier: 4, needsBranch: 'survival', branchNeed: 3 },
+  bane: { id: 'bane', branch: 'combat', name: "Warden's Bane 斩首者", cost: 2, tier: 4, needsBranch: 'combat', branchNeed: 3, bossMult: 2 },
+  masterkeeper: { id: 'masterkeeper', branch: 'gather', name: 'Master Keeper 守望大师', cost: 2, tier: 4, needsBranch: 'gather', branchNeed: 3 },
 };
 
 export const WOLF = {

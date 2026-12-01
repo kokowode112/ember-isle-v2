@@ -118,6 +118,7 @@ function invOf(state) {
     crabmeat: num(inv.crabmeat, 0),
     shroom: num(inv.shroom, 0),
     fang: num(inv.fang, 0),
+    heart: num(inv.heart, 0),
   };
 }
 
@@ -2294,6 +2295,206 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Hollow Warden: a tall skeletal guardian — bone-white ribs over a
+   *  hollow chest where a violet flame burns, a skull with two hollow
+   *  eye sockets, a tattered deep-violet cloak, and a broken sword held
+   *  low. Dormant it stands still, flame banked low; enraged its eyes
+   *  burn red and the chest flame flares. Terraria pixel-art, 2–3 px
+   *  detail, Deep Isle palette (violet shadows, cold bone). */
+  function drawWarden(sx, sy, wolf, dark, facing, flash) {
+    const wstate = wolf.mode || wolf.state || 'dormant';
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const enraged = wolf.enraged === true;
+    const dormant = wstate === 'dormant';
+    const sway = dormant ? M.sin(clock * 1.2) * 1 : M.sin(clock * 6) * 1.5;
+    const flame = dormant ? 0.5 : enraged ? 1.4 : 1;
+    groundShadow(sx, sy, 22);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(flip, 1);
+    const bone = '#e8e0d0';
+    const boneDark = '#b8ac96';
+    const outline = '#241a30';
+    const cloak = '#3a2a52';
+    const cloakDark = '#241a38';
+    const cloakTear = '#5a3a7a';
+    // Tattered cloak: wide at the hem, torn points, drifting with the sway.
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(-16, -58);
+    ctx.lineTo(16, -58);
+    ctx.lineTo(22 + sway, -2);
+    ctx.lineTo(14, -8);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(4, -6);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-6, -6);
+    ctx.lineTo(-12, 0);
+    ctx.lineTo(-18, -8);
+    ctx.lineTo(-22 + sway, -2);
+    ctx.closePath();
+    ctx.fill();
+    fill(cloak);
+    ctx.beginPath();
+    ctx.moveTo(-14, -56);
+    ctx.lineTo(14, -56);
+    ctx.lineTo(20 + sway, -4);
+    ctx.lineTo(13, -9);
+    ctx.lineTo(9, -1);
+    ctx.lineTo(4, -7);
+    ctx.lineTo(0, -1);
+    ctx.lineTo(-5, -7);
+    ctx.lineTo(-11, -1);
+    ctx.lineTo(-17, -9);
+    ctx.lineTo(-20 + sway, -4);
+    ctx.closePath();
+    ctx.fill();
+    fill(cloakTear);
+    rect(-12, -52, 2, 10);
+    rect(8, -48, 2, 12);
+    rect(-2, -30, 2, 8);
+    // Legs: two bone shins below the cloak hem, still as a statue.
+    fill(outline);
+    rect(-9, -4, 5, 6);
+    rect(4, -4, 5, 6);
+    fill(bone);
+    rect(-8, -4, 3, 5);
+    rect(5, -4, 3, 5);
+    // Ribcage: bone ribs arcing over the hollow chest.
+    fill(outline);
+    rect(-11, -52, 22, 26);
+    fill(boneDark);
+    rect(-9, -50, 18, 22);
+    // Hollow chest: a dark cavity where the violet flame burns.
+    fill('#160a24');
+    ctx.beginPath();
+    ctx.ellipse(0, -40, 7, 9, 0, 0, M.PI * 2);
+    ctx.fill();
+    const flick = M.sin(clock * 9) * 0.5;
+    ctx.globalAlpha = 0.35 + flame * 0.25;
+    fill('#b678e0');
+    flameShape(0, -32, 15 * flame, 7, flick);
+    ctx.globalAlpha = 1;
+    fill('#e8d5ff');
+    flameShape(0, -32, 9 * flame, 4, -flick);
+    fill('#fdf3ff');
+    rect(-1, -40, 2, 3);
+    // Ribs: 2 px bone bars across the chest, broken on one side.
+    fill(bone);
+    rect(-9, -50, 18, 2);
+    rect(-9, -45, 7, 2);
+    rect(3, -45, 6, 2);
+    rect(-9, -40, 5, 2);
+    rect(5, -40, 4, 2);
+    rect(-9, -35, 18, 2);
+    fill(boneDark);
+    rect(-9, -30, 18, 2);
+    // Shoulders: bone pauldrons, one cracked.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(-13, -54, 7, 5, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(13, -54, 7, 5, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(bone);
+    ctx.beginPath();
+    ctx.ellipse(-13, -55, 5, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(13, -55, 5, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(outline);
+    rect(11, -58, 2, 4);
+    // Skull: tall, hollow eye sockets, a jaw of small teeth.
+    fill(outline);
+    ctx.beginPath();
+    ctx.arc(0, -66, 9, 0, M.PI * 2);
+    ctx.fill();
+    fill(bone);
+    ctx.beginPath();
+    ctx.arc(0, -66, 7, 0, M.PI * 2);
+    ctx.fill();
+    fill(boneDark);
+    rect(-7, -60, 14, 3);
+    fill('#160a24');
+    rect(-5, -68, 3, 3);
+    rect(2, -68, 3, 3);
+    rect(-1, -61, 2, 2);
+    // Eyes: violet embers in the sockets — red when enraged.
+    const eyeGlow = enraged ? '#ff4d3d' : '#b678e0';
+    fill(eyeGlow);
+    rect(-5, -68, 2, 2);
+    rect(2, -68, 2, 2);
+    if (dark > 0.35 || enraged) {
+      ctx.globalAlpha = 0.45;
+      fill(eyeGlow);
+      rect(-7, -70, 14, 6);
+      ctx.globalAlpha = 1;
+    }
+    // Teeth: 2 px bone ticks along the jaw.
+    fill(bone);
+    rect(-4, -59, 2, 2);
+    rect(-1, -59, 2, 2);
+    rect(2, -59, 2, 2);
+    // Broken sword: held low in the right hand, grey blade snapped
+    // jagged halfway, a violet glint along the break.
+    const raise = wstate === 'sweep' ? -14 : 0;
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(14, -44 + raise);
+    ctx.lineTo(30, -30 + raise);
+    ctx.lineTo(34, -16 + raise);
+    ctx.lineTo(28, -14 + raise);
+    ctx.lineTo(24, -28 + raise);
+    ctx.lineTo(10, -40 + raise);
+    ctx.closePath();
+    ctx.fill();
+    fill('#8b93a3');
+    ctx.beginPath();
+    ctx.moveTo(15, -43 + raise);
+    ctx.lineTo(29, -30 + raise);
+    ctx.lineTo(32, -18 + raise);
+    ctx.lineTo(29, -16 + raise);
+    ctx.lineTo(25, -28 + raise);
+    ctx.lineTo(12, -40 + raise);
+    ctx.closePath();
+    ctx.fill();
+    fill('#e8d5ff');
+    rect(26, -26 + raise, 2, 2);
+    fill('#7a5230');
+    rect(10, -42 + raise, 6, 4);
+    fill('#c8a24a');
+    rect(9, -44 + raise, 8, 2);
+    // Left arm: bone fingers curled around the cloak's edge.
+    fill(bone);
+    rect(-18, -46, 3, 10);
+    rect(-18, -38, 6, 2);
+    ctx.restore();
+    if (dormant) {
+      textOutlined('?', sx, sy - 84, 15, '#b678e0', 'center', true);
+    } else if (enraged) {
+      textOutlined('!', sx, sy - 84, 17, '#ff4d3d', 'center', true);
+    }
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 40, 18, 34, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 44;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 92, w, 5);
+      fill('#b678e0');
+      rect(sx - w / 2 + 1, sy - 92 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -2533,6 +2734,37 @@ export function createRenderer(canvas) {
           }
           drawBat(s.x, s.y, ref, dark, facing, flash);
         }
+        else if (ref.kind === 'warden') {
+          // Sweep telegraph: a pulsing red 180° arc in front of the Warden.
+          if (mode === 'sweep') {
+            const tip = worldToScreen(num(ref.x, 0) + num(ref.sweepDirX, 1) * 10, num(ref.y, 0) + num(ref.sweepDirY, 0) * 10);
+            const dir = M.atan2(tip.y - (s.y - 30), tip.x - s.x);
+            ctx.globalAlpha = 0.5 + M.sin(clock * 20) * 0.25;
+            fill('#e5534b');
+            ctx.beginPath();
+            ctx.moveTo(s.x, s.y - 30);
+            ctx.arc(s.x, s.y - 30, 52, dir - M.PI / 2, dir + M.PI / 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+          // Fire-line telegraph: a pulsing red line from the Warden toward
+          // its locked target — step off the line before it fires.
+          if (mode === 'fireline') {
+            const lock = worldToScreen(num(ref.fireLockX, ref.x), num(ref.fireLockY, ref.y));
+            ctx.globalAlpha = 0.55 + M.sin(clock * 20) * 0.25;
+            ctx.strokeStyle = '#e5534b';
+            ctx.lineWidth = 5;
+            ctx.setLineDash([10, 6]);
+            ctx.beginPath();
+            ctx.moveTo(s.x, s.y - 20);
+            ctx.lineTo(lock.x, lock.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+          }
+          drawWarden(s.x, s.y, ref, dark, facing, flash);
+        }
         else drawWolf(s.x, s.y, ref, dark, facing, flash);
       } else if (entry.kind === 'player') {
         drawKeeper(s.x, s.y, ref, state, keeperFlash);
@@ -2548,6 +2780,47 @@ export function createRenderer(canvas) {
       const s = worldToScreen(num(spot.x, island.cx), num(spot.y, island.cy));
       if (s.x < -80 || s.x > W + 80 || s.y < -80 || s.y > H + 80) continue;
       drawGlowshroom(s.x, s.y);
+    }
+
+    // The Memory Compass, waiting at the spawn point once all 5 stones
+    // are read: a gold compass rose, gently pulsing, walk over it to take it.
+    const compassSpot = state && typeof state.compassSpot === 'object' && state.compassSpot !== null ? state.compassSpot : null;
+    if (compassSpot && compassSpot.taken !== true) {
+      const s = worldToScreen(num(compassSpot.x, island.cx), num(compassSpot.y, island.cy));
+      if (s.x > -80 && s.x < W + 80 && s.y > -80 && s.y < H + 80) {
+        const pulse = 0.6 + M.sin(clock * 4) * 0.4;
+        ctx.globalAlpha = 0.3 + pulse * 0.3;
+        fill('#f2c94c');
+        ctx.beginPath();
+        ctx.ellipse(s.x, s.y, 26, 13, 0, 0, M.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        fill('#c8a24a');
+        ctx.beginPath();
+        ctx.arc(s.x, s.y - 14, 10, 0, M.PI * 2);
+        ctx.fill();
+        fill('#fdf3c8');
+        ctx.beginPath();
+        ctx.arc(s.x, s.y - 14, 7, 0, M.PI * 2);
+        ctx.fill();
+        fill('#b678e0');
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y - 22);
+        ctx.lineTo(s.x + 3, s.y - 14);
+        ctx.lineTo(s.x, s.y - 6);
+        ctx.lineTo(s.x - 3, s.y - 14);
+        ctx.closePath();
+        ctx.fill();
+        fill('#e5534b');
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y - 14);
+        ctx.lineTo(s.x + 6, s.y - 17);
+        ctx.lineTo(s.x, s.y - 11);
+        ctx.lineTo(s.x - 6, s.y - 17);
+        ctx.closePath();
+        ctx.fill();
+        text('Memory Compass', s.x, s.y - 34, 12, '#f2c94c', 'center', true);
+      }
     }
 
     // Poison clouds (Spore Spitter) and spore shots in flight, in world space.
@@ -3031,6 +3304,21 @@ export function createRenderer(canvas) {
       ctx.fill();
       fill('#c8c0a8');
       rect(cx - 1, cy + 3, 2, 3);
+    } else if (kind === 'heart') {
+      // Warden's Heart: a dark-red heart with a violet flame burning in it.
+      fill('#8a2a3a');
+      rect(cx - 6, cy - 4, 5, 5);
+      rect(cx + 1, cy - 4, 5, 5);
+      rect(cx - 6, cy, 12, 3);
+      rect(cx - 4, cy + 3, 8, 3);
+      rect(cx - 2, cy + 6, 4, 2);
+      fill('#c94a5a');
+      rect(cx - 5, cy - 3, 3, 3);
+      rect(cx + 2, cy - 3, 3, 3);
+      fill('#b678e0');
+      flameShape(cx, cy + 2, 7, 3, M.sin(clock * 8) * 0.5);
+      fill('#e8d5ff');
+      rect(cx - 1, cy - 2, 2, 2);
     } else if (kind === 'hatchet') {
       fill('#7a5230');
       rect(cx - 1, cy - 7, 3, 14);
@@ -3210,7 +3498,7 @@ export function createRenderer(canvas) {
       ['spores', `Spore × ${inv.spores}`, 'wisp', `Wisp × ${inv.wisp}`],
       ['wing', `Wing × ${inv.wing}`, 'shell', `Shell × ${inv.shell}`],
       ['crabmeat', `Crab × ${inv.crabmeat}`, 'shroom', `Shroom × ${inv.shroom}`],
-      ['fang', `Fang × ${inv.fang}`, null, ''],
+      ['fang', `Fang × ${inv.fang}`, 'heart', `Heart × ${inv.heart}`],
     ];
     let y = 48;
     for (const row of rows) {
@@ -3238,13 +3526,15 @@ export function createRenderer(canvas) {
     // Equipped weapon (one at a time) + armour + accessories + unspent talent points.
     const weaponName = state && state.weapon === 'bow' ? 'Thorn Bow'
       : state && state.weapon === 'shiv' ? 'Spore Shiv'
-        : state && state.weapon === 'hatchet' ? 'Ember Hatchet' : 'Bare hands';
+        : state && state.weapon === 'blade' ? "Warden's Blade"
+          : state && state.weapon === 'hatchet' ? 'Ember Hatchet' : 'Bare hands';
     const armourName = state && state.armour === 'mothwing' ? 'Mothwing Cloak'
       : state && state.armour === 'cloak' ? 'Thorn Cloak'
-        : state && state.armour === 'plate' ? 'Stoneback Plate' : '—';
-    // Accessories: only two of Lamp / Charm / Boots fit — show which two
+        : state && state.armour === 'plate' ? 'Stoneback Plate'
+          : state && state.armour === 'wardplate' ? "Warden's Plate" : '—';
+    // Accessories: only two of Lamp / Charm / Boots / Compass fit — show which two
     // are worn, so the choice is visible at a glance.
-    const accNames = { lamp: 'Lamp', charm: 'Charm', boots: 'Boots' };
+    const accNames = { lamp: 'Lamp', charm: 'Charm', boots: 'Boots', compass: 'Compass' };
     const worn = (state && Array.isArray(state.accessories) ? state.accessories : [])
       .map((a) => accNames[a] || a);
     const accText = worn.length > 0 ? worn.join(' + ') : '—';
@@ -3297,7 +3587,13 @@ export function createRenderer(canvas) {
     if (atBench) {
       // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
       // with their costs, so the hint line only adds the letter-key crafts.
-      line = `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  [G] Plate ${costStr(COSTS.plate)}  ·  [J] Charm ${costStr(COSTS.charm)}  ·  [K] Boots ${costStr(COSTS.boots)}`;
+      // Seven entries cannot fit one 1240 px line even at 10 px (measured
+      // 1368 px), so the Warden crafts show only once the keeper actually
+      // holds a Heart — before that they would only ever say "need heart".
+      const inv = invOf(state);
+      line = inv.heart > 0
+        ? `[Z] Blade ${costStr(COSTS.blade)}  ·  [X] W-Plate ${costStr(COSTS.wardplate)}`
+        : `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  [G] Plate ${costStr(COSTS.plate)}  ·  [J] Charm ${costStr(COSTS.charm)}  ·  [K] Boots ${costStr(COSTS.boots)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
     } else {
@@ -3305,8 +3601,15 @@ export function createRenderer(canvas) {
     }
     const prompt = promptOf(state);
     if (prompt) line += '  ·  ' + prompt;
-    const size = 13;
+    // The bench line lists seven letter-key crafts and can run long: shrink
+    // the font (13 -> 10 px) until it fits the 1240 px panel instead of
+    // running off the right edge.
+    let size = 13;
     ctx.font = font(size, false);
+    while (size > 10 && 30 + ctx.measureText(line).width > 1240) {
+      size -= 1;
+      ctx.font = font(size, false);
+    }
     const w = M.min(1240, 30 + ctx.measureText(line).width);
     panel(14, 618, w, 32, 'rgba(16, 20, 32, 0.9)');
     text(line, 26, 639, size, '#c8d0dc', 'left');
@@ -3553,6 +3856,42 @@ export function createRenderer(canvas) {
         if (mode === 'disguise') continue;
         fill('#8be06e');
         rect(p.x - 2, p.y - 2, 4, 4);
+      } else if (w.kind === 'warden') {
+        // Hollow Warden: a large purple-red dot with a gold ring. Awake
+        // it always shows; asleep at its fixed point it shows only to
+        // the Memory Compass — the fight is opt-in, not a beacon.
+        const mode = w.mode || w.state || 'dormant';
+        const compass = Array.isArray(state.accessories) && state.accessories.indexOf('compass') >= 0;
+        if (mode === 'dormant' && !compass) continue;
+        fill('#c94a8a');
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, M.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#f2c94c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7.5, 0, M.PI * 2);
+        ctx.stroke();
+      }
+    }
+    // The Memory Compass: unread stones get a gold ring, and the boss
+    // positions (Warden + Alpha) get one too, day or night.
+    if (Array.isArray(state.accessories) && state.accessories.indexOf('compass') >= 0) {
+      ctx.strokeStyle = '#f2c94c';
+      ctx.lineWidth = 2;
+      for (const st of arr(state.stones)) {
+        if (!st || st.read === true) continue;
+        const p = toMap(num(st.x, 0), num(st.y, 0));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, M.PI * 2);
+        ctx.stroke();
+      }
+      for (const w of arr(state.wolves)) {
+        if (!w || (w.kind !== 'alpha' && w.kind !== 'warden')) continue;
+        const p = toMap(num(w.x, 0), num(w.y, 0));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 8, 0, M.PI * 2);
+        ctx.stroke();
       }
     }
     const pp = toMap(px, py);
@@ -3575,6 +3914,34 @@ export function createRenderer(canvas) {
     ctx.lineWidth = 2;
     diamondPath(cx, cy, hw + 2, hh + 2);
     ctx.stroke();
+  }
+
+  /** Boss HP bars: the Hollow Warden while its fight is active, and the
+   *  Grey Alpha while it hunts — a wide bar above the hotbar, so the
+   *  fight reads even when the boss is off-screen. */
+  function drawBossBar(state) {
+    const bosses = [];
+    for (const w of arr(state.wolves)) {
+      if (!w) continue;
+      if (w.kind === 'warden' && (w.mode || w.state) !== 'dormant') bosses.push({ name: 'Hollow Warden 空洞看守', w, color: '#b678e0' });
+      else if (w.kind === 'alpha' && (w.mode === 'chase' || w.mode === 'stare')) bosses.push({ name: 'Grey Alpha 灰阿尔法', w, color: '#e5534b' });
+    }
+    if (bosses.length === 0) return;
+    const w = 420;
+    const x = (W - w) / 2;
+    for (let i = 0; i < bosses.length; i += 1) {
+      const b = bosses[i];
+      const y = 530 - i * 30;
+      const hp = num(b.w.hp, 0);
+      const maxHp = M.max(1, num(b.w.maxHp, 1));
+      panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
+      text(b.name, W / 2, y - 6, 12, '#eef1f5', 'center', true);
+      fill('#0c0f18');
+      rect(x + 10, y + 8, w - 20, 10);
+      fill(b.color);
+      rect(x + 11, y + 9, (w - 22) * clamp01(hp / maxHp), 8);
+      text(`${M.max(0, M.round(hp))} / ${M.round(maxHp)}`, x + w - 12, y + 17, 10, '#eef1f5', 'right', true);
+    }
   }
 
   function drawBanner(state) {
@@ -3605,16 +3972,18 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  /** Talent panel (T): tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4).
+  /** Talent panel (T): tier-1 + tier-2 (Batch 3) + tier-3 (Batch 4) +
+   *  tier-4 capstones (Batch 5, 2 points each, 3 in-branch needed).
    *  Rows are 44 px tall starting at y + 96 — main.js hit-tests the
-   *  same rects for clicks (keys 1-9). Tier-2/3 rows show their tier-1
-   *  requirement until it is learned. */
+   *  same rects for clicks (keys 1-9, 0, Q, E). Tier-2/3 rows show their
+   *  tier-1 requirement until it is learned; capstones show their
+   *  3-in-branch requirement. */
   function drawTalentPanel(state) {
     if (!state || state.talentPanel !== true) return;
     const points = num(state.talentPoints, 0);
     const talents = state && typeof state.talents === 'object' && state.talents !== null ? state.talents : EMPTY_OBJ;
     const w = 560;
-    const h = 540;
+    const h = 660;
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     fill('rgba(8, 10, 20, 0.55)');
@@ -3623,22 +3992,31 @@ export function createRenderer(canvas) {
     text('TALENTS', W / 2, y + 44, 24, '#63c74d', 'center', true);
     text(`Talent points: ${points}  ·  +1 per goal, +1 per memory stone, +1 per boss`, W / 2, y + 70, 13, '#c8d0dc', 'center');
     const rows = [
-      { key: 'hardy', num: '[1]', name: 'Hardy 体魄 — Survival', desc: 'Max health +20', color: '#63c74d', needs: null },
-      { key: 'sharp', num: '[2]', name: 'Sharp Edge 利刃 — Combat', desc: 'Attack +8, all weapons', color: '#e5534b', needs: null },
-      { key: 'keen', num: '[3]', name: 'Keen Eye 慧眼 — Gather', desc: '+1 yield per gather', color: '#f2c94c', needs: null },
-      { key: 'warm', num: '[4]', name: 'Warm Blood 暖血 — Survival', desc: 'Hunger drains 25% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy' },
-      { key: 'keeper', num: '[5]', name: "Keeper's Light 守灯人 — Survival", desc: 'Ember drains 20% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy' },
-      { key: 'swift', num: '[6]', name: 'Swift Hands 快手 — Combat', desc: 'Attack interval -20% (melee + bow)', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge' },
-      { key: 'efficient', num: '[7]', name: 'Efficient Hands 巧手 — Gather', desc: 'Crafting costs -1 per material (min 1)', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye' },
-      { key: 'slayer', num: '[8]', name: 'Beast Slayer 猎兽者 — Combat', desc: '+25% damage vs wolves, boars and crabs', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge' },
-      { key: 'herbalist', num: '[9]', name: 'Herbalist 草药学 — Gather', desc: 'Cooked meals +20% hunger, health and sanity', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye' },
+      { key: 'hardy', num: '[1]', name: 'Hardy 体魄 — Survival', desc: 'Max health +20', color: '#63c74d', needs: null, cost: 1 },
+      { key: 'sharp', num: '[2]', name: 'Sharp Edge 利刃 — Combat', desc: 'Attack +8, all weapons', color: '#e5534b', needs: null, cost: 1 },
+      { key: 'keen', num: '[3]', name: 'Keen Eye 慧眼 — Gather', desc: '+1 yield per gather', color: '#f2c94c', needs: null, cost: 1 },
+      { key: 'warm', num: '[4]', name: 'Warm Blood 暖血 — Survival', desc: 'Hunger drains 25% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy', cost: 1 },
+      { key: 'keeper', num: '[5]', name: "Keeper's Light 守灯人 — Survival", desc: 'Ember drains 20% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy', cost: 1 },
+      { key: 'swift', num: '[6]', name: 'Swift Hands 快手 — Combat', desc: 'Attack interval -20% (melee + bow)', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge', cost: 1 },
+      { key: 'efficient', num: '[7]', name: 'Efficient Hands 巧手 — Gather', desc: 'Crafting costs -1 per material (min 1)', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye', cost: 1 },
+      { key: 'slayer', num: '[8]', name: 'Beast Slayer 猎兽者 — Combat', desc: '+25% damage vs wolves, boars and crabs', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge', cost: 1 },
+      { key: 'herbalist', num: '[9]', name: 'Herbalist 草药学 — Gather', desc: 'Cooked meals +20% hunger, health and sanity', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye', cost: 1 },
+      { key: 'secondwind', num: '[0]', name: 'Second Wind 再起 — Survival ★', desc: 'Last Stand triggers twice per run', color: '#63c74d', branch: 'survival', branchNeed: 3, cost: 2 },
+      { key: 'bane', num: '[Q]', name: "Warden's Bane 斩首者 — Combat ★", desc: '+100% damage vs bosses (stacks with the Blade)', color: '#e5534b', branch: 'combat', branchNeed: 3, cost: 2 },
+      { key: 'masterkeeper', num: '[E]', name: 'Master Keeper 守望大师 — Gather ★', desc: 'Each memory stone grants +1 extra talent point', color: '#f2c94c', branch: 'gather', branchNeed: 3, cost: 2 },
     ];
+    const branchSpent = (branch) => rows.filter((r) => {
+      const def = { hardy: 'survival', warm: 'survival', keeper: 'survival', secondwind: 'survival', sharp: 'combat', swift: 'combat', slayer: 'combat', bane: 'combat', keen: 'gather', efficient: 'gather', herbalist: 'gather', masterkeeper: 'gather' }[r.key];
+      return def === branch && talents[r.key] === true;
+    }).length;
     for (let i = 0; i < rows.length; i += 1) {
       const r = rows[i];
       const ry = y + 96 + i * 44;
       const owned = talents[r.key] === true;
-      const locked = r.needs && talents[r.needs] !== true;
-      const can = !owned && !locked && points >= 1;
+      const locked = (r.needs && talents[r.needs] !== true)
+        || (r.branch && branchSpent(r.branch) < r.branchNeed);
+      const lockText = r.needs ? `needs ${r.needsName}` : `needs 3 in ${r.branch === 'survival' ? 'Survival' : r.branch === 'combat' ? 'Combat' : 'Gather'}`;
+      const can = !owned && !locked && points >= r.cost;
       fill(owned ? 'rgba(99, 199, 77, 0.18)' : can ? 'rgba(38, 46, 66, 0.96)' : 'rgba(22, 27, 42, 0.9)');
       rect(x + 20, ry, w - 40, 40);
       ctx.strokeStyle = owned ? '#63c74d' : can ? '#c8a24a' : '#3a4560';
@@ -3646,9 +4024,9 @@ export function createRenderer(canvas) {
       ctx.strokeRect(x + 21, ry + 1, w - 42, 38);
       text(`${r.num}  ${r.name}`, x + 34, ry + 17, 14, owned ? '#63c74d' : locked ? '#8b93a3' : '#eef1f5', 'left', true);
       text(r.desc, x + 34, ry + 34, 12, locked ? '#6e7686' : '#c8d0dc', 'left');
-      text(owned ? 'LEARNED ✓' : locked ? `needs ${r.needsName}` : '1 point', x + w - 34, ry + 25, 13, owned ? '#63c74d' : locked ? '#6e7686' : can ? '#f2c94c' : '#8b93a3', 'right', true);
+      text(owned ? 'LEARNED ✓' : locked ? lockText : `${r.cost} point${r.cost > 1 ? 's' : ''}`, x + w - 34, ry + 25, 13, owned ? '#63c74d' : locked ? '#6e7686' : can ? '#f2c94c' : '#8b93a3', 'right', true);
     }
-    text('Press 1-9 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
+    text('Press 1-9, 0, Q or E to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
   /** Memory-stone parchment: the full fragment, waiting for Space/click. */
@@ -3686,7 +4064,8 @@ export function createRenderer(canvas) {
       'F — befriend a nearby wolf (2 berries) · 1-4 — build · 5-7 — craft at the bench · 8 — trap',
       '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
       'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
-      'Only two accessories fit at once (Lamp / Charm / Boots) — seating a third puts the oldest away.',
+      'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
+      'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
       'T — talents (1 point per goal / stone / boss) · M — map · N — mute · H — this help · P / Esc — pause',
       'A Nightwing is only hittable on the ground after its swoop.',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
@@ -4123,6 +4502,7 @@ export function createRenderer(canvas) {
       drawHintBar(state);
       drawHotbar(state);
       drawMinimap(state);
+      drawBossBar(state);
       drawBanner(state);
       drawDawnSummary(state);
       drawStonePanel(state);

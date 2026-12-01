@@ -44,6 +44,7 @@ const FAIL = {
   'need-bow': 'Craft the Thorn Bow first (9)',
   'need-points': 'No talent points yet — finish a goal, read a stone, beat a boss',
   'need-tier1': 'Learn the tier-1 talent in this branch first',
+  'need-branch': 'Learn 3 talents in this branch first (capstone)',
   'too-high': 'Too high to hit — wait for it to land',
   'max-traps': 'Already 3 traps set',
   'already': 'Already crafted',
@@ -162,6 +163,8 @@ function runGame() {
       case 'KeyG': return ok(() => world.tryCraft('plate'), 'crafted', 'craft', COSTS.plate);
       case 'KeyJ': return ok(() => world.tryCraft('charm'), 'crafted', 'craft', COSTS.charm);
       case 'KeyK': return ok(() => world.tryCraft('boots'), 'crafted', 'craft', COSTS.boots);
+      case 'KeyZ': return ok(() => world.tryCraft('blade'), 'crafted', 'craft', COSTS.blade);
+      case 'KeyX': return ok(() => world.tryCraft('wardplate'), 'crafted', 'craft', COSTS.wardplate);
       case 'KeyT':
         world.state.talentPanel = !world.state.talentPanel;
         return '';
@@ -180,7 +183,7 @@ function runGame() {
   }
 
   /** Hotbar buttons, same layout as render.js drawHotbar. Row 1 (y 662..708):
-   *  6 x 148px + 8px gaps from x 176. Row 2 (y 566..612): C/Q/F, plus 5/6/7
+   *  6 x 148px + 8px gaps from x 176. Row 2 (y 566..612): C/Q/F, plus 5/6/7/9/0
    *  near a bench, 132px + 8px gaps, centred. Index -> key code. */
   const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
   const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0'];
@@ -260,31 +263,33 @@ function runGame() {
       }
       return;
     }
-    // Talent panel (T): 1-9 buys a talent (tier-2/3 needs its branch's
-    // tier-1 first), a click on a row buys it too, T or a click outside
-    // closes it; the world holds still.
+    // Talent panel (T): 1-9, 0, Q, E buy a talent (tier-2/3 needs its
+    // branch's tier-1 first; the 2-point capstones need 3 in-branch),
+    // a click on a row buys it too, T or a click outside closes it;
+    // the world holds still.
     if (world.state.talentPanel) {
       const buy = (id) => {
         const r = world.buyTalent(id);
         if (r.result === 'bought') audio.play('goal');
         else fail(r.result);
       };
-      const TALENT_KEYS = ['hardy', 'sharp', 'keen', 'warm', 'keeper', 'swift', 'efficient', 'slayer', 'herbalist'];
+      const TALENT_KEYS = ['hardy', 'sharp', 'keen', 'warm', 'keeper', 'swift', 'efficient', 'slayer', 'herbalist', 'secondwind', 'bane', 'masterkeeper'];
+      const TALENT_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyQ', 'KeyE'];
       for (const code of pressed) {
-        const ki = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].indexOf(code);
+        const ki = TALENT_CODES.indexOf(code);
         if (ki >= 0) buy(TALENT_KEYS[ki]);
         else if (code === 'KeyT') world.state.talentPanel = null;
         else world.state.talentPanel = null; // any other key closes
       }
       for (const c of clicks) {
         const p = toLogical(c);
-        // Same rects as render.js drawTalentPanel: panel 360..920 x 90..630,
-        // rows 186 + 44*i .. 226 + 44*i (Hardy, Sharp, Keen, Warm, Keeper,
-        // Swift, Efficient, Slayer, Herbalist).
+        // Same rects as render.js drawTalentPanel: panel 360..920 x 30..690,
+        // rows 126 + 44*i .. 166 + 44*i (Hardy, Sharp, Keen, Warm, Keeper,
+        // Swift, Efficient, Slayer, Herbalist, Second Wind, Bane, Master Keeper).
         if (p.x >= 380 && p.x <= 900) {
           let hit = false;
           for (let i = 0; i < TALENT_KEYS.length; i += 1) {
-            if (p.y >= 186 + 44 * i && p.y <= 226 + 44 * i) { buy(TALENT_KEYS[i]); hit = true; break; }
+            if (p.y >= 126 + 44 * i && p.y <= 166 + 44 * i) { buy(TALENT_KEYS[i]); hit = true; break; }
           }
           if (!hit) world.state.talentPanel = null;
         } else {
