@@ -5647,12 +5647,17 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 512; // 18 help lines now (build panel + hotbar rework + compass)
+    const h = 620; // 23 help lines now (5 story lines moved in from the title)
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
     text('HOW TO PLAY', W / 2, y + 46, 28, '#f2c94c', 'center', true);
     const lines = [
+      'Feed your Ember wood (Q). By its light, read the five old stones and learn the way home.',
+      'Wolves hunt at night — fire keeps them back, or offer it berries (F) and it will fight beside you.',
+      'Read 3 memories, build the signal fire (Tab), and be rescued at dawn.',
+      'Build a workbench (Tab) and craft an Ember Hatchet (1) and a Thorn Cloak; deeper parts of the isle',
+      'pay more — and the Grey Alpha hunts from the second night.',
       'WASD / arrows — move · Shift — sprint · Click — gather, fight, read stones',
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
       'Tab — build panel: campfire, shelter, bench, signal, watchtower, farm, fence, traps (click to place)',
@@ -5672,7 +5677,7 @@ export function createRenderer(canvas) {
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
       'build the signal fire (Tab) and be rescued at dawn.',
     ];
-    for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 23, 15, '#c8d0dc', 'center');
+    for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 21, 15, '#c8d0dc', 'center');
     text('H or any key to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
