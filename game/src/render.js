@@ -1366,6 +1366,15 @@ export function createRenderer(canvas) {
     rect(sx - 19, sy - 16, 38, 1);
   }
 
+  /** The keeper, redrawn as an ordinary person: a young adventurer in a
+   *  green jacket and cream shirt, brown trousers, walking boots, and
+   *  short dark hair — no cloak, no hood, no mage. The lantern stays in
+   *  the left hand (Mara's lantern, the keeper's signature). Armour is
+   *  worn OVER the clothes, never instead of them: the Thorn and
+   *  Mothwing Cloaks read as short open shoulder-capelets (no hood), the
+   *  Stoneback and Warden's Plates as pauldrons + a chest plate. Walk,
+   *  stand and chop poses all come from the same body: legs swing with
+   *  the step, the right arm rises with the hatchet when chopping. */
   function drawKeeper(sx, sy, player, state, flash) {
     const facing = facingRadians(player);
     const flip = M.cos(facing) < 0 ? -1 : 1;
@@ -1375,94 +1384,201 @@ export function createRenderer(canvas) {
     groundShadow(sx, sy, 20);
     const y = sy - bob;
     const stepPhase = moving ? M.sin(clock * 10) : 0;
-    // The worn armour tints the cloak: the Mothwing Cloak is violet with a
-    // moth-glow trim, the Thorn Cloak the usual mid-teal.
-    const mothwing = state && state.armour === 'mothwing';
-    const cloakDark = mothwing ? '#3a2350' : '#16424e';
-    const cloakMid = mothwing ? '#6a4a8a' : '#2f6a72';
-    const cloakLight = mothwing ? '#b678e0' : '#4a97a0';
+    const armour = state && typeof state.armour === 'string' ? state.armour : 'none';
+    // Jacket green, shirt cream, trousers brown, boots dark, hair dark.
+    const jacket = '#3e6e3a';
+    const jacketDark = '#2c5230';
+    const jacketLight = '#5a9a4e';
+    const shirt = '#e8dcc0';
+    const trousers = '#5a4632';
+    const trousersDark = '#453522';
+    const boot = '#3a2c14';
+    const bootDark = '#241a0c';
+    const skin = '#d8a878';
+    const skinDark = '#b98a5e';
+    const hair = '#3a2a1a';
     ctx.save();
     ctx.translate(sx, y);
     ctx.scale(flip * 1.4, 1.4);
-    fill('#14141e');
+    // Legs: trousers, two legs swinging with the step, boots below.
     const f1 = moving ? stepPhase * 3 : 0;
     const f2 = moving ? -stepPhase * 3 : 0;
     const lift1 = moving ? M.max(0, stepPhase) * 2 : 0;
     const lift2 = moving ? M.max(0, -stepPhase) * 2 : 0;
+    fill(trousersDark);
+    rect(-6 + f1, -14 - lift1, 5, 11 + lift1);
+    rect(1 + f2, -14 - lift2, 5, 11 + lift2);
+    fill(trousers);
+    rect(-5 + f1, -14 - lift1, 4, 10 + lift1);
+    rect(2 + f2, -14 - lift2, 4, 10 + lift2);
+    // Boots: dark, with a pale sole line.
+    fill(boot);
     rect(-6 + f1, -3 - lift1, 5, 3 + lift1);
     rect(1 + f2, -3 - lift2, 5, 3 + lift2);
-    fill('#3a2c14'); // boot soles
+    fill(bootDark);
     rect(-6 + f1, -1, 5, 1);
     rect(1 + f2, -1, 5, 1);
-    // Cloak: hooded, mid-teal, warm trim, dark outline.
-    fill(cloakDark);
+    // Torso: green jacket, open at the chest over a cream shirt, belt.
+    fill(jacketDark);
     ctx.beginPath();
-    ctx.moveTo(-11, 0);
-    ctx.lineTo(-8, -27);
-    ctx.lineTo(8, -27);
-    ctx.lineTo(11, 0);
+    ctx.moveTo(-9, -3);
+    ctx.lineTo(-8, -26);
+    ctx.lineTo(8, -26);
+    ctx.lineTo(9, -3);
     ctx.closePath();
     ctx.fill();
-    fill(cloakMid);
+    fill(jacket);
     ctx.beginPath();
-    ctx.moveTo(-9, 0);
-    ctx.lineTo(-7, -26);
-    ctx.lineTo(7, -26);
-    ctx.lineTo(9, 0);
+    ctx.moveTo(-8, -4);
+    ctx.lineTo(-7, -25);
+    ctx.lineTo(7, -25);
+    ctx.lineTo(8, -4);
     ctx.closePath();
     ctx.fill();
-    fill(cloakLight);
+    fill(jacketLight);
     ctx.beginPath();
-    ctx.moveTo(-9, 0);
-    ctx.lineTo(-7, -26);
-    ctx.lineTo(-1, -26);
-    ctx.lineTo(-2, 0);
+    ctx.moveTo(-8, -4);
+    ctx.lineTo(-7, -25);
+    ctx.lineTo(-1, -25);
+    ctx.lineTo(-2, -4);
     ctx.closePath();
     ctx.fill();
-    fill(cloakDark);
-    rect(-7, -2, 2, 2);
-    rect(1, -2, 2, 2);
+    // Shirt V at the chest, collar, belt + pouch.
+    fill(shirt);
+    ctx.beginPath();
+    ctx.moveTo(-3, -25);
+    ctx.lineTo(3, -25);
+    ctx.lineTo(0, -16);
+    ctx.closePath();
+    ctx.fill();
+    fill(shirt);
+    rect(-4, -26, 3, 2);
+    rect(1, -26, 3, 2);
     fill('#c8a24a');
     rect(-7, -11, 14, 2);
     rect(-1, -12, 3, 4);
     fill('#7a5230'); // belt pouch
     rect(3, -10, 4, 4);
-    fill(cloakLight); // shoulder pauldron
-    rect(-9, -27, 5, 3);
-    // Arms: the left arm reaches down to the lantern handle, the right
-    // arm swings with the walk and rises with the hatchet when chopping.
+    // Armour, worn over the jacket (never a robe): a short open
+    // capelet for the cloaks, plate for the plates.
+    if (armour === 'cloak' || armour === 'mothwing') {
+      const moth = armour === 'mothwing';
+      const cape = moth ? '#6a4a8a' : '#2f6a72';
+      const capeDark = moth ? '#3a2350' : '#16424e';
+      const trim = moth ? '#b678e0' : '#4a97a0';
+      fill(capeDark);
+      ctx.beginPath();
+      ctx.moveTo(-10, -27);
+      ctx.lineTo(10, -27);
+      ctx.lineTo(12, -14);
+      ctx.lineTo(8, -15);
+      ctx.lineTo(6, -24);
+      ctx.lineTo(-6, -24);
+      ctx.lineTo(-8, -15);
+      ctx.lineTo(-12, -14);
+      ctx.closePath();
+      ctx.fill();
+      fill(cape);
+      ctx.beginPath();
+      ctx.moveTo(-9, -26);
+      ctx.lineTo(9, -26);
+      ctx.lineTo(10, -15);
+      ctx.lineTo(6, -16);
+      ctx.lineTo(5, -24);
+      ctx.lineTo(-5, -24);
+      ctx.lineTo(-6, -16);
+      ctx.lineTo(-10, -15);
+      ctx.closePath();
+      ctx.fill();
+      fill(trim); // glowing hem + shoulder clasps
+      rect(-10, -16, 3, 2);
+      rect(7, -16, 3, 2);
+      rect(-9, -27, 4, 2);
+      rect(5, -27, 4, 2);
+      if (moth) {
+        fill('#e8d5ff'); // moth-wing glints on the capelet
+        rect(-7, -22, 2, 2);
+        rect(5, -20, 2, 2);
+      }
+    } else if (armour === 'plate' || armour === 'wardplate') {
+      const ward = armour === 'wardplate';
+      const plate = ward ? '#e8e0d0' : '#8b93a3';
+      const plateDark = ward ? '#b8ac96' : '#5a606e';
+      const plateLight = ward ? '#fdf8ea' : '#c8d0dc';
+      // Chest plate over the jacket, with a centre ridge.
+      fill(plateDark);
+      rect(-8, -25, 16, 15);
+      fill(plate);
+      rect(-7, -24, 14, 13);
+      fill(plateLight);
+      rect(-1, -24, 2, 13);
+      // Pauldrons on both shoulders.
+      fill(plateDark);
+      ctx.beginPath();
+      ctx.arc(-9, -25, 4, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(9, -25, 4, 0, M.PI * 2);
+      ctx.fill();
+      fill(plate);
+      ctx.beginPath();
+      ctx.arc(-9, -26, 3, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(9, -26, 3, 0, M.PI * 2);
+      ctx.fill();
+      if (ward) {
+        fill('#b678e0'); // violet gem set in the Warden's Plate
+        rect(-2, -20, 4, 4);
+        fill('#e8d5ff');
+        rect(-1, -19, 2, 2);
+      } else {
+        fill('#5a7a5a'); // moss veins on the Stoneback Plate
+        rect(-6, -22, 2, 2);
+        rect(4, -16, 2, 2);
+      }
+    }
+    // Arms: jacket sleeves, skin hands. The left arm carries the
+    // lantern; the right arm swings with the walk and rises with the
+    // hatchet when chopping.
     const armSwing = moving ? stepPhase * 2 : 0;
-    fill(cloakMid);
+    fill(jacket);
     rect(-12, -24, 4, 6);
-    fill(cloakDark);
+    fill(jacketDark);
     rect(-13, -20, 4, 4);
-    fill('#d8b88a'); // left hand on the lantern
+    fill(skin); // left hand on the lantern
     rect(-13, -17, 4, 3);
-    fill(cloakMid);
+    fill(jacket);
     rect(8, -24 + (chop > 0 ? -6 : armSwing * 0.5), 4, 8);
-    fill('#d8b88a'); // right hand, gripping the hatchet when chopping
+    fill(skin); // right hand, gripping the hatchet when chopping
     rect(8, -17 + (chop > 0 ? -6 : armSwing * 0.5), 4, 3);
-    // Hood + face shadow + glowing eyes, front-facing idle.
-    fill(cloakDark);
-    ctx.beginPath();
-    ctx.arc(0, -31, 9, 0, M.PI * 2);
-    ctx.fill();
-    fill('#2a5a63');
+    // Head: a normal face — skin, short dark hair with a fringe, two
+    // eyes and a small mouth. No hood, no shadow, no glowing eyes.
+    fill(skinDark);
     ctx.beginPath();
     ctx.arc(0, -31, 8, 0, M.PI * 2);
     ctx.fill();
-    fill('#0c0f18');
+    fill(skin);
     ctx.beginPath();
-    ctx.arc(0, -31, 5, 0, M.PI * 2);
+    ctx.arc(0, -31, 7, 0, M.PI * 2);
     ctx.fill();
-    fill('#f2e3a0');
-    rect(-3, -32, 2, 2);
+    // Hair: a cap over the top and back, fringe tufts at the front.
+    fill(hair);
+    ctx.beginPath();
+    ctx.arc(0, -33, 7, M.PI, 0);
+    ctx.fill();
+    rect(-7, -34, 14, 4);
+    rect(-7, -34, 3, 7);
+    rect(4, -34, 3, 7);
+    fill(hair);
+    rect(-4, -38, 3, 3);
+    rect(1, -39, 3, 3);
+    // Eyes (dark, friendly) + a small mouth.
+    fill('#241a10');
+    rect(-4, -32, 2, 2);
     rect(2, -32, 2, 2);
-    fill('#d8b88a'); // chin + cheek under the hood shadow
-    rect(-3, -26, 6, 2);
-    fill(cloakDark); // hair tuft at the hood edge
-    rect(-4, -37, 3, 3);
-    rect(2, -38, 3, 3);
+    fill('#a06a42');
+    rect(-1, -27, 3, 1);
     // Lantern: a glowing object with a halo (swings as you walk).
     const swing = chop > 0 ? -chop * 14 : M.sin(clock * 2) * 1 + stepPhase * 1.5;
     fill('rgba(255, 179, 71, 0.25)');
@@ -1504,6 +1620,16 @@ export function createRenderer(canvas) {
       ctx.ellipse(sx, sy - 24, 15, 26, 0, 0, M.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+    // Staggered (knocked back): stars circle the head while the keeper
+    // cannot move — the tell for a heavy hit.
+    if (num(player.kbT, 0) > 0) {
+      fill('#f2c94c');
+      const a = clock * 6;
+      for (let i = 0; i < 3; i += 1) {
+        const ang = a + (i * M.PI * 2) / 3;
+        rect(sx + M.cos(ang) * 12 - 1, sy - 34 + M.sin(ang) * 4 - 1, 3, 3);
+      }
     }
   }
 
@@ -1890,20 +2016,23 @@ export function createRenderer(canvas) {
     fill(outline); // angry brow over the eye
     rect(18, -23, 6, 2);
     ctx.restore();
+    // Stun stars, hit flash and HP bar are drawn in the boar's local
+    // frame (the translate above is still active): absolute sx/sy here
+    // would double the offset.
     if (wstate === 'stun') {
       fill('#f2c94c');
-      rect(sx - 8, sy - 46, 3, 3);
-      rect(sx + 2, sy - 50, 3, 3);
-      rect(sx + 10, sy - 44, 3, 3);
+      rect(-8, -46, 3, 3);
+      rect(2, -50, 3, 3);
+      rect(10, -44, 3, 3);
       fill('#fdf3c8');
-      rect(sx - 7, sy - 45, 1, 1);
-      rect(sx + 3, sy - 49, 1, 1);
+      rect(-7, -45, 1, 1);
+      rect(3, -49, 1, 1);
     }
     if (flash > 0) {
       ctx.globalAlpha = flash * 0.6;
       fill('#ffffff');
       ctx.beginPath();
-      ctx.ellipse(sx, sy - 16, 18, 13, 0, 0, M.PI * 2);
+      ctx.ellipse(0, -16, 18, 13, 0, 0, M.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
@@ -1912,10 +2041,15 @@ export function createRenderer(canvas) {
     if (hp >= 0 && maxHp > 0 && hp < maxHp) {
       const w = 32;
       fill('#0c0f18');
-      rect(sx - w / 2, sy - 46, w, 5);
+      rect(-w / 2, -46, w, 5);
       fill('#e5534b');
-      rect(sx - w / 2 + 1, sy - 46 + 1, (w - 2) * hp / maxHp, 3);
+      rect(-w / 2 + 1, -45, (w - 2) * hp / maxHp, 3);
     }
+    // The outer save/translate (above) must be restored here: without
+    // this, every boar on screen shifted everything drawn after it by
+    // the boar's position — the keeper landed bottom-right in the
+    // creatures scene, and the wolf and Alpha after it off-screen.
+    ctx.restore();
   }
 
   /** Cinder Moth: one small orange moth, 4 px wings beating, a faint ember
