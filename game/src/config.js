@@ -62,6 +62,9 @@ export const METERS = {
   crabmeatHunger: 100, // cooked crab meat (C by the fire) — same as boar meat
   crabmeatHealth: 8,
   shroomEmber: 8, // per glowshroom fed to the Ember (Q, when out of wood, glowdust and wisp-light)
+  shardEmber: 20, // per ember shard fed to the Ember (Q, after wood — the Deep Isle's rare fuel)
+  resinEmber: 8, // per resin fed to the Ember (Q, after wood and shard — fuel or building, never both)
+  salveHeal: 30, // Healing Salve restores this much health (Herbalist: +20%)
   glowdustEmber: 6, // per glowdust fed to the Ember (Q, when out of wood)
   wispEmber: 15, // per wisp-light fed to the Ember (Q, when out of wood and glowdust)
   starveHealthDrain: 2, // per s at hunger 0
@@ -91,6 +94,13 @@ export const GATHER = {
   bushFibre: 1,
   hatchetBonus: 1,
   zoneBonus: { meadow: 0, wildwood: 0, deep: 1 },
+  /** Layered resources (Batch B): herbs grow in the Meadow, ember
+   *  crystals only in the Deep Isle; pine trees bleed resin, deadwood
+   *  trees carry glowshrooms. */
+  herbHerb: 1, // one herb per herb bush (+Keen Eye, no zone bonus)
+  crystalShard: 1, // one ember shard per crystal (+Deep Isle bonus)
+  pineResin: 1, // one resin per pine gathered
+  deadwoodShroom: 1, // one glowshroom per deadwood tree gathered
   regrowSeconds: 120,
   streakWindow: 10, // keep the streak
   streakBonusEvery: 3, // every 3rd gather pays +5
@@ -108,6 +118,8 @@ export const COSTS = {
   hatchet: { wood: 6, stone: 4 },
   cloak: { fibre: 6, stone: 2, pelt: 1 },
   torch: { wood: 3, stone: 2, pelt: 1 },
+  /** Batch B: Healing Salve — bench-crafted from Meadow herbs. */
+  salve: { herb: 2 },
   bow: { root: 2, fibre: 4, wood: 2 },
   shiv: { spores: 3, stone: 2 },
   /** Batch 3: Mothwing Cloak (armour) + Lure Lamp (accessory). */

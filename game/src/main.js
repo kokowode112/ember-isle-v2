@@ -153,6 +153,7 @@ function runGame() {
       case 'KeyC': return ok(() => world.cookMeal(), 'cooked', 'cook');
       case 'KeyQ': return ok(() => world.feedEmber(), 'fed', 'feed');
       case 'KeyF': return ok(() => world.befriendWolf(), 'befriended', 'friend');
+      case 'KeyR': return ok(() => world.useSalve(), 'used', 'pickup');
       case 'KeyH': case 'Slash':
         world.state.ui.help = !world.state.ui.help;
         return '';

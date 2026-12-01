@@ -2715,3 +2715,131 @@ test('Batch 6: the three HUD toggles are independent — opening one never opens
   assert.equal(state.ui.showInventory, true, 'closing goals leaves inventory open');
   assert.equal(state.ui.largeMap, true, 'closing goals leaves the map open');
 });
+
+// ---- Batch B: layered resources + tree species ----
+
+test('layered resources: herbs carpet the Meadow, ember crystals grow only in the Deep Isle', () => {
+  for (const seed of [1, 2, 3]) {
+    const world = createWorld(seed);
+    const { state } = world;
+    const herbs = state.nodes.filter((n) => n.kind === 'herb');
+    const crystals = state.nodes.filter((n) => n.kind === 'crystal');
+    assert.ok(herbs.length >= 10, `seed ${seed}: should scatter ~18 herbs, got ${herbs.length}`);
+    assert.ok(crystals.length >= 4, `seed ${seed}: should scatter ~6 crystals, got ${crystals.length}`);
+    for (const h of herbs) {
+      const r = Math.hypot(h.x - C, h.y - C);
+      assert.ok(r < 1350, `seed ${seed}: herb at ${r} px should stay out of the Deep Isle`);
+    }
+    for (const c of crystals) {
+      const r = Math.hypot(c.x - C, c.y - C);
+      assert.ok(r >= 1350 && r <= 1630, `seed ${seed}: crystal at ${r} px should be in the Deep Isle`);
+      assert.equal(zoneAt(c.x, c.y), 'deep');
+    }
+    // Herbs gather: +1 herb, and the first one pays the discovery bonus.
+    const herb = herbs[0];
+    state.player.x = herb.x - 50;
+    state.player.y = herb.y;
+    assert.equal(world.tryGatherAt(herb.x, herb.y).result, 'gathered');
+    assert.equal(state.inventory.herb, 1);
+    assert.ok(state.toasts.some((t) => /First herbs/.test(t.text)));
+    // Crystals gather: +1 shard (+1 Deep Isle bonus = 2).
+    const crystal = crystals[0];
+    state.player.x = crystal.x - 50;
+    state.player.y = crystal.y;
+    state.player.gatherT = 0;
+    assert.equal(world.tryGatherAt(crystal.x, crystal.y).result, 'gathered');
+    assert.equal(state.inventory.shard, 2, '1 base + 1 Deep Isle bonus');
+  }
+});
+
+test('tree species follow their zone, and each species pays its own extra', () => {
+  const world = createWorld(11);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const trees = state.nodes.filter((n) => n.kind === 'tree');
+  assert.ok(trees.length >= 40, `the forest should hold ~48 trees, got ${trees.length}`);
+  for (const t of trees) {
+    const zone = zoneAt(t.x, t.y);
+    const want = zone === 'wildwood' ? 'pine' : zone === 'deep' ? 'deadwood' : 'broadleaf';
+    assert.equal(t.species, want, `a ${zone} tree should be ${want}, got ${t.species}`);
+  }
+  // Pine pays wood + 1 resin; deadwood pays wood + 1 glowshroom.
+  const pine = trees.find((t) => t.species === 'pine');
+  assert.ok(pine, 'a pine should grow in the Wildwood');
+  state.player.x = pine.x - 50;
+  state.player.y = pine.y;
+  assert.equal(world.tryGatherAt(pine.x, pine.y).result, 'gathered');
+  assert.equal(state.inventory.resin, 1, 'a pine bleeds 1 resin');
+  const dead = trees.find((t) => t.species === 'deadwood');
+  assert.ok(dead, 'a deadwood tree should grow in the Deep Isle');
+  state.player.x = dead.x - 50;
+  state.player.y = dead.y;
+  state.player.gatherT = 0;
+  assert.equal(world.tryGatherAt(dead.x, dead.y).result, 'gathered');
+  assert.equal(state.inventory.shroom, 1, 'a deadwood tree carries 1 glowshroom');
+  const broad = trees.find((t) => t.species === 'broadleaf');
+  state.player.x = broad.x - 50;
+  state.player.y = broad.y;
+  state.player.gatherT = 0;
+  const resinBefore = state.inventory.resin;
+  const shroomBefore = state.inventory.shroom;
+  assert.equal(world.tryGatherAt(broad.x, broad.y).result, 'gathered');
+  assert.equal(state.inventory.resin, resinBefore, 'a broadleaf pays wood only');
+  assert.equal(state.inventory.shroom, shroomBefore, 'a broadleaf pays wood only');
+});
+
+test('ember shard feeds the Ember +20, resin feeds +8, after wood', () => {
+  const world = createWorld(12);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // Wood first, then the shard, then resin, then glowdust.
+  state.meters.ember = 50;
+  state.inventory.wood = 1;
+  state.inventory.shard = 1;
+  state.inventory.resin = 1;
+  state.inventory.glowdust = 1;
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 62, 'wood +12 first');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 82, 'shard +20 next');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 90, 'resin +8 next');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 96, 'glowdust +6 last');
+  assert.equal(world.feedEmber().result, 'need-wood');
+});
+
+test('healing salve: bench-crafted from 2 herbs, heals 30 on R (36 with Herbalist)', () => {
+  const world = createWorld(13);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('salve').result, 'need-resources');
+  world.stageGive({ herb: 2 });
+  assert.equal(world.tryCraft('salve').result, 'crafted');
+  assert.equal(state.inventory.salve, 1);
+  assert.equal(state.inventory.herb, 0);
+
+  // Full health refuses — no salve wasted.
+  assert.equal(world.useSalve().result, 'full');
+  assert.equal(state.inventory.salve, 1);
+  // Hurt: +30.
+  state.meters.health = 50;
+  assert.equal(world.useSalve().result, 'used');
+  assert.equal(state.meters.health, 80);
+  assert.equal(state.inventory.salve, 0);
+  assert.equal(world.useSalve().result, 'need-salve');
+
+  // Herbalist (G3): +20% on the salve too.
+  const world2 = createWorld(14);
+  const s2 = world2.state;
+  s2.nextEventAt = 1e9;
+  s2.talentPoints = 2;
+  assert.equal(world2.buyTalent('keen').result, 'bought');
+  assert.equal(world2.buyTalent('herbalist').result, 'bought');
+  world2.stageGive({ salve: 1 });
+  s2.meters.health = 50;
+  assert.equal(world2.useSalve().result, 'used');
+  assert.equal(s2.meters.health, 86, '30 x 1.2 = 36');
+});

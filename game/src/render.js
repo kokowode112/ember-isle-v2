@@ -565,7 +565,41 @@ export function createRenderer(canvas) {
     for (const b of blobs) blob(cx + b[0], baseY + b[1], b[2] + 2);
   }
 
-  function drawTree(sx, sy, variant, zone, seed) {
+  function drawTree(sx, sy, variant, zone, seed, species) {
+    // Species decides the silhouette: broadleaf blobs (Meadow), pine
+    // tiers (Wildwood), bare deadwood with violet tufts (Deep Isle).
+    // Nodes grown before species existed infer it from their zone.
+    const sp = species || (zone === 'wildwood' ? 'pine' : zone === 'deep' ? 'deadwood' : 'broadleaf');
+    if (sp === 'deadwood') {
+      groundShadow(sx, sy, 20);
+      const sway = M.sin(clock * 0.9 + sx * 0.05) * 1.5;
+      const cx = sx + sway;
+      fill('#241a2e');
+      rect(sx - 4, sy - 34, 8, 34);
+      fill('#3a2a4a');
+      rect(sx - 3, sy - 34, 4, 34);
+      // Bare branches, reaching up and out.
+      fill('#241a2e');
+      rect(cx - 16, sy - 44, 14, 3);
+      rect(cx + 4, sy - 52, 14, 3);
+      rect(cx - 10, sy - 58, 3, 14);
+      rect(cx + 8, sy - 48, 3, 12);
+      fill('#3a2a4a');
+      rect(cx - 15, sy - 43, 12, 2);
+      rect(cx + 5, sy - 51, 12, 2);
+      // Sparse violet leaf tufts, clinging to the branch tips.
+      fill('#68386c');
+      rect(cx - 18, sy - 48, 5, 4);
+      rect(cx + 14, sy - 56, 5, 4);
+      rect(cx - 11, sy - 62, 4, 4);
+      fill('#8a5a9e');
+      rect(cx - 17, sy - 47, 3, 2);
+      rect(cx + 15, sy - 55, 3, 2);
+      fill('#4a2a5e');
+      rect(cx - 8, sy - 40, 4, 3);
+      rect(cx + 6, sy - 44, 4, 3);
+      return;
+    }
     groundShadow(sx, sy, 22);
     const sway = M.sin(clock * 0.9 + sx * 0.05) * 1.5;
     const cx = sx + sway;
@@ -599,7 +633,7 @@ export function createRenderer(canvas) {
     ctx.lineTo(sx + 2, sy);
     ctx.closePath();
     ctx.fill();
-    if (variant === 1) {
+    if (sp === 'pine' || variant === 1) {
       // Pine: stacked tiers, each overlapping the one below.
       const tiers = [
         { w: 13, y: -26, h: 16 },
@@ -737,6 +771,78 @@ export function createRenderer(canvas) {
       fill('#f28ba0');
       rect(sx + b[0] - 1, sy + b[1] - 1, 2, 2);
     }
+  }
+
+  /** Meadow herb bush: low green tufts with tiny pink / yellow flowers. */
+  function drawHerb(sx, sy, variant) {
+    groundShadow(sx, sy, 12);
+    fill('#265c2e');
+    rect(sx - 10, sy - 8, 4, 8);
+    rect(sx - 2, sy - 12, 4, 12);
+    rect(sx + 6, sy - 9, 4, 9);
+    fill('#3e8948');
+    rect(sx - 9, sy - 7, 2, 6);
+    rect(sx - 1, sy - 11, 2, 10);
+    rect(sx + 7, sy - 8, 2, 7);
+    const flowers = variant === 1
+      ? [[-8, -10, '#f28ba0'], [0, -14, '#f2c94c'], [8, -11, '#f28ba0']]
+      : variant === 2
+        ? [[-9, -9, '#f2c94c'], [-1, -13, '#f28ba0'], [7, -10, '#f2c94c']]
+        : [[-7, -12, '#f28ba0'], [2, -15, '#f2c94c'], [9, -9, '#f28ba0']];
+    for (const f of flowers) {
+      fill(f[2]);
+      rect(sx + f[0] - 1, sy + f[1] - 1, 4, 4);
+      fill('#ffffff');
+      rect(sx + f[0] - 1, sy + f[1] - 1, 2, 2);
+    }
+  }
+
+  /** Deep Isle ember crystal: violet shards with a warm ember core that
+   *  pulses — the only node that glows by day. */
+  function drawCrystal(sx, sy, variant) {
+    groundShadow(sx, sy, 14);
+    const pulse = 0.7 + M.sin(clock * 3 + sx * 0.1) * 0.3;
+    const tall = variant === 1 ? -34 : variant === 2 ? -26 : -30;
+    fill('#2a1840');
+    ctx.beginPath();
+    ctx.moveTo(sx - 12, sy);
+    ctx.lineTo(sx - 4, sy + tall - 4);
+    ctx.lineTo(sx + 2, sy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx - 2, sy);
+    ctx.lineTo(sx + 6, sy + tall);
+    ctx.lineTo(sx + 13, sy);
+    ctx.closePath();
+    ctx.fill();
+    fill('#68386c');
+    ctx.beginPath();
+    ctx.moveTo(sx - 10, sy - 1);
+    ctx.lineTo(sx - 4, sy + tall - 2);
+    ctx.lineTo(sx, sy - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - 1);
+    ctx.lineTo(sx + 6, sy + tall + 2);
+    ctx.lineTo(sx + 11, sy - 1);
+    ctx.closePath();
+    ctx.fill();
+    fill('#8a5a9e');
+    ctx.beginPath();
+    ctx.moveTo(sx - 4, sy + tall - 2);
+    ctx.lineTo(sx + 6, sy + tall + 2);
+    ctx.lineTo(sx + 1, sy - 8);
+    ctx.closePath();
+    ctx.fill();
+    // Ember core: a warm spark inside the violet.
+    ctx.globalAlpha = pulse;
+    fill('#f2a541');
+    rect(sx - 2, sy - 14, 4, 4);
+    fill('#f2e394');
+    rect(sx - 1, sy - 13, 2, 2);
+    ctx.globalAlpha = 1;
   }
 
   function drawStone(sx, sy, variant, read, glow) {
@@ -2676,9 +2782,11 @@ export function createRenderer(canvas) {
           continue;
         }
         if (ref.active === false) continue;
-        if (ref.kind === 'tree') drawTree(s.x, s.y, variant, zone, seed);
+        if (ref.kind === 'tree') drawTree(s.x, s.y, variant, zone, seed, ref.species);
         else if (ref.kind === 'rock') drawRock(s.x, s.y, variant);
         else if (ref.kind === 'bush') drawBush(s.x, s.y, variant);
+        else if (ref.kind === 'herb') drawHerb(s.x, s.y, variant);
+        else if (ref.kind === 'crystal') drawCrystal(s.x, s.y, variant);
       } else if (entry.kind === 'stone') {
         const variant = ref.variant !== undefined
           ? num(ref.variant, 0)

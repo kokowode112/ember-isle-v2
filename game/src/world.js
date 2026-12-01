@@ -11,15 +11,15 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart} (also state.inv), tools
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart,herb,resin,shard,salve} (also state.inv), tools
 // {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots,blade,wardplate,compass}, weapon ('none'|'hatchet'|'bow'|'shiv'|'blade'), armour
 // ('none'|'cloak'|'mothwing'|'plate'|'wardplate' — one at a time; tools.* is ownership, armour is what is worn),
 // accessories ['lamp','charm','boots','compass'] (up to 2 — pick two of four), maxHp,
 // talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist,secondwind,bane,masterkeeper}, talentPanel, clouds [{x,y,t,dur}],
 // shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
 // wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), lastStandUses,
-// nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
-// alive,active,regrowT,variant,read,text,index}] (stones also in
+// nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal',x,y,
+// alive,active,regrowT,variant,species,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
 // [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat'|'crab'|'mimic'|'warden',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
@@ -115,7 +115,13 @@ export function createWorld(seed) {
       for (const other of state.nodes) {
         if (dist(x, y, other.x, other.y) < 90) { clear = false; break; }
       }
-      if (clear) placed.push({ kind, x, y, alive: true, active: true, regrowT: 0, variant: Math.floor(rng() * 3) });
+      if (clear) {
+        const node = { kind, x, y, alive: true, active: true, regrowT: 0, variant: Math.floor(rng() * 3) };
+        // Tree species follow their zone: broadleaf in the Meadow, pine
+        // in the Wildwood, deadwood in the Deep Isle.
+        if (kind === 'tree') node.species = zoneAt(x, y) === 'wildwood' ? 'pine' : zoneAt(x, y) === 'deep' ? 'deadwood' : 'broadleaf';
+        placed.push(node);
+      }
     }
     return placed;
   }
@@ -124,7 +130,7 @@ export function createWorld(seed) {
     rng = createRandom(seed);
     nextWolfId = 1;
     const nodes = [];
-    nodes.push({ kind: 'tree', x: ISLAND.centre + 95, y: ISLAND.centre - 40, alive: true, active: true, regrowT: 0, variant: 0 });
+    nodes.push({ kind: 'tree', x: ISLAND.centre + 95, y: ISLAND.centre - 40, alive: true, active: true, regrowT: 0, variant: 0, species: 'broadleaf' });
     nodes.push({ kind: 'rock', x: ISLAND.centre - 90, y: ISLAND.centre + 55, alive: true, active: true, regrowT: 0, variant: 1 });
     nodes.push({ kind: 'bush', x: ISLAND.centre + 70, y: ISLAND.centre + 95, alive: true, active: true, regrowT: 0, variant: 2 });
     // Stones live in state.nodes too (same objects as state.stones).
@@ -145,8 +151,16 @@ export function createWorld(seed) {
     nodes.push(...stones);
     state.nodes = nodes;
     state.nodes.push(...scatterNodes('tree', 36, 255, 1530));
+    // A denser pine belt across the Wildwood: the forest thickens where
+    // the resin grows.
+    state.nodes.push(...scatterNodes('tree', 12, 800, 1300));
     state.nodes.push(...scatterNodes('rock', 32, 255, 1530));
     state.nodes.push(...scatterNodes('bush', 16, 255, 1530));
+    // Layered resources: herbs carpet the Meadow (a few reach the
+    // Wildwood); ember crystals grow only in the Deep Isle, rare.
+    state.nodes.push(...scatterNodes('herb', 14, 150, 720));
+    state.nodes.push(...scatterNodes('herb', 4, 760, 1300));
+    state.nodes.push(...scatterNodes('crystal', 6, 1400, 1600));
 
     const starter = STARTER_QUEST.map((s) => ({ id: s.id, label: s.label, done: false }));
     return {
@@ -164,7 +178,7 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0 },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0 },
       tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false },
       weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv' | 'blade'
       armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak) | 'plate' (Stoneback Plate) | 'wardplate' (Warden's Plate)
@@ -1752,8 +1766,16 @@ export function createWorld(seed) {
       const got = GATHER.treeWood + hatchet + bonus + keen;
       state.inventory.wood += got;
       state.woodGathered += got;
+      // Species pay: a pine bleeds resin, a deadwood tree carries a
+      // glowshroom; a broadleaf pays wood only.
+      if (node.species === 'pine') state.inventory.resin += GATHER.pineResin;
+      else if (node.species === 'deadwood') state.inventory.shroom += GATHER.deadwoodShroom;
     } else if (node.kind === 'rock') {
       state.inventory.stone += GATHER.rockStone + hatchet + bonus + keen;
+    } else if (node.kind === 'herb') {
+      state.inventory.herb += GATHER.herbHerb + keen;
+    } else if (node.kind === 'crystal') {
+      state.inventory.shard += GATHER.crystalShard + bonus + keen;
     } else {
       state.inventory.berries += GATHER.bushBerries + bonus + keen;
       state.inventory.fibre += GATHER.bushFibre;
@@ -1785,6 +1807,16 @@ export function createWorld(seed) {
       state.discoveredBerry = true;
       addScore(GATHER.discoveryBonus, node.x, node.y - 20);
       pushToast(`First berries! +${GATHER.discoveryBonus}`, 'info');
+    }
+    if (node.kind === 'herb' && !state.discoveredHerb) {
+      state.discoveredHerb = true;
+      addScore(GATHER.discoveryBonus, node.x, node.y - 20);
+      pushToast(`First herbs! +${GATHER.discoveryBonus} — the bench brews them into a Healing Salve.`, 'info');
+    }
+    if (node.kind === 'crystal' && !state.discoveredCrystal) {
+      state.discoveredCrystal = true;
+      addScore(GATHER.discoveryBonus, node.x, node.y - 20);
+      pushToast(`First ember shard! +${GATHER.discoveryBonus} — rare Deep Isle fuel, and a watchtower beacon.`, 'info');
     }
     if (state.woodGathered >= 5) events |= completeGoal('wood5');
     if (state.woodGathered >= 3) events |= completeStarter('wood3');
@@ -2102,6 +2134,18 @@ export function createWorld(seed) {
         : 'Memory Compass equipped.', 'info');
       return { result: 'equipped', events: 0 };
     }
+    // Healing Salve: a consumable, not a tool — bench-crafted from herbs,
+    // one per craft, and used with R (useSalve). Efficient Hands (G2)
+    // still shaves its cost (2 herbs -> 1).
+    if (kind === 'salve') {
+      const salveCost = craftCost(kind);
+      if (!nearStructure('bench', PLAYER.benchRange)) return { result: 'need-bench', events: 0 };
+      if (!canAfford(salveCost)) return { result: 'need-resources', events: 0 };
+      pay(salveCost);
+      state.inventory.salve += 1;
+      pushToast('Healing Salve crafted — press R to use it.', 'goal');
+      return { result: 'crafted', events: 0 };
+    }
     const cost = craftCost(kind);
     if (!cost || !allowed.includes(kind)) {
       return { result: 'unknown', events: 0 };
@@ -2179,6 +2223,19 @@ export function createWorld(seed) {
     return { result: 'eaten', events: 0 };
   }
 
+  /** Rub in a Healing Salve: +30 health (Herbalist: +20%). Full health
+   *  refuses — no salve is wasted on a scratch. */
+  function useSalve() {
+    if (state.inventory.salve < 1) return { result: 'need-salve', events: 0 };
+    if (state.meters.health >= state.maxHp) return { result: 'full', events: 0 };
+    state.inventory.salve -= 1;
+    const mult = state.talents.herbalist ? TALENTS.herbalist.mealMult : 1;
+    const heal = Math.round(METERS.salveHeal * mult);
+    state.meters.health = clamp(state.meters.health + heal, 0, state.maxHp);
+    pushToast(`Healing Salve soothes the wounds. +${heal} health.`, 'info');
+    return { result: 'used', events: 0 };
+  }
+
   function cookMeal() {
     if (!nearStructure('campfire', PLAYER.cookRange)) return { result: 'need-fire', events: 0 };
     // Herbalist (G3): cooked meals pay +20% on hunger, health and sanity.
@@ -2224,6 +2281,18 @@ export function createWorld(seed) {
       state.inventory.wood -= 1;
       state.meters.ember = clamp(state.meters.ember + METERS.feedEmber, 0, METERS.max);
       pushToast('The Ember flares! +12', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.shard >= 1) {
+      state.inventory.shard -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.shardEmber, 0, METERS.max);
+      pushToast('Ember shard feeds the Ember! +20', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.resin >= 1) {
+      state.inventory.resin -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.resinEmber, 0, METERS.max);
+      pushToast('Resin feeds the Ember! +8', 'info');
       return { result: 'fed', events: completeGoal('feed') };
     }
     if (state.inventory.glowdust >= 1) {
@@ -2707,7 +2776,7 @@ export function createWorld(seed) {
 
   return {
     state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
-    buyTalent, eatBerry, cookMeal, feedEmber, befriendWolf, toast: pushToast, toggleUi,
+    buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, toast: pushToast, toggleUi,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,
   };

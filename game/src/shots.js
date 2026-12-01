@@ -52,6 +52,9 @@ function fallbackState(seed) {
   scatter('tree', 52, 255, 1530);
   scatter('rock', 32, 255, 1530);
   scatter('bush', 28, 255, 1530);
+  scatter('herb', 14, 150, 720);
+  scatter('herb', 4, 760, 1300);
+  scatter('crystal', 6, 1400, 1600);
   const stones = [{ index: 0, x: ISLAND.cx + 150, y: ISLAND.cy + 30, text: STONE_TEXTS[0], read: false }];
   const stoneRadii = [540, 790, 1080, 1330];
   for (let i = 0; i < stoneRadii.length; i += 1) {
@@ -74,7 +77,7 @@ function fallbackState(seed) {
     nightsSurvived: 0,
     player: { x: ISLAND.cx, y: ISLAND.cy, facing: 1, moving: false, sprinting: false, attackT: 0, gatherT: 0, invulnT: 0 },
     meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-    inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0 },
+    inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, herb: 0, resin: 0, shard: 0, salve: 0 },
     tools: { hatchet: false, cloak: false, torch: false },
     nodes,
     stones,
