@@ -1914,14 +1914,16 @@ export function createRenderer(canvas) {
       ctx.closePath();
       ctx.fill();
     }
-    // Eyes: 3 px, wide glow halo at night; Alpha eyes burn red.
+    // Eyes: 4 px, wide bright glow halo at night; Alpha eyes burn red.
     const eyesGlow = dark > 0.35 || wstate === 'stare';
     fill(alpha ? '#ff4d3d' : eyesGlow ? '#ffb347' : '#14141e');
-    rect(17, -27, 3, 3);
-    rect(21, -27, 3, 3);
+    rect(17, -28, 4, 4);
+    rect(22, -28, 4, 4);
     if (eyesGlow) {
-      fill(alpha ? 'rgba(255, 77, 61, 0.45)' : 'rgba(255, 179, 71, 0.4)');
-      rect(14, -30, 12, 8);
+      fill(alpha ? 'rgba(255, 77, 61, 0.35)' : 'rgba(255, 179, 71, 0.35)');
+      rect(9, -35, 24, 18);
+      fill(alpha ? 'rgba(255, 77, 61, 0.6)' : 'rgba(255, 179, 71, 0.6)');
+      rect(12, -32, 18, 12);
     }
     if (alpha) {
       ctx.strokeStyle = '#c8b8d0';
@@ -1942,6 +1944,17 @@ export function createRenderer(canvas) {
       rect(6, -20, 5, 3);
       fill('#fdf3c8');
       rect(8, -17, 2, 2);
+    }
+    if (dark > 0.35) {
+      // Faint night-glow outline so the body reads against dark ground.
+      ctx.strokeStyle = tamed ? 'rgba(255, 220, 120, 0.4)' : 'rgba(255, 179, 71, 0.3)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, -13, 20, 9, 0, 0, M.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(16, -25, 8, 0, M.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
     if (alpha) {
@@ -3861,7 +3874,9 @@ export function createRenderer(canvas) {
     lightCtx.setTransform(1, 0, 0, 1, 0, 0);
     lightCtx.globalCompositeOperation = 'source-over';
     lightCtx.clearRect(0, 0, lw, lh);
-    const alpha = M.min(0.86, dark * 0.86);
+    // Night ambient floor raised slightly (0.86 -> ~0.63 at full dark)
+    // so wolves read against the ground; day/dusk untouched.
+    const alpha = dark > 0.5 ? M.min(0.8, dark * 0.86 - 0.06) : M.min(0.86, dark * 0.86);
     lightCtx.fillStyle = `rgba(7, 8, 26, ${alpha})`;
     lightCtx.fillRect(0, 0, lw, lh);
     lightCtx.globalCompositeOperation = 'destination-out';
@@ -4470,6 +4485,72 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** P0-1: persistent resource bar under the vitals — the next fire's
+   *  progress (wood/stone vs campfire 8/5, then signal 16/8), plus
+   *  berry + fibre counts. Goes green once the next fire is affordable. */
+  function drawResourceBar(state) {
+    const inv = invOf(state);
+    const structs = arr(state.structures);
+    const hasCampfire = structs.some((s) => s && s.kind === 'campfire');
+    const hasSignal = state.signalBuilt === true || structs.some((s) => s && s.kind === 'signal');
+    const target = !hasCampfire ? COSTS.campfire : !hasSignal ? COSTS.signal : null;
+    const woodNeed = target ? num(target.wood, 0) : 0;
+    const stoneNeed = target ? num(target.stone, 0) : 0;
+    const afford = target ? inv.wood >= woodNeed && inv.stone >= stoneNeed : false;
+    const segs = target
+      ? [`木 ${inv.wood}/${woodNeed}`, `石 ${inv.stone}/${stoneNeed}`]
+      : [`木 ${inv.wood}`, `石 ${inv.stone}`];
+    segs.push(`浆果 ${inv.berries}`, `纤维 ${inv.fibre}`);
+    const line = segs.join(' · ');
+    let size = 12;
+    ctx.font = font(size, true);
+    while (size > 10 && 30 + ctx.measureText(line).width > 208) { size -= 1; ctx.font = font(size, true); }
+    panel(14, 117, 208, 24);
+    text(line, 24, 134, size, afford ? '#7ee787' : '#eef1f5', 'left', true);
+  }
+
+  /** The starter quest is on screen until every step is done. */
+  function starterVisible(state) {
+    const quest = questOf(state);
+    return quest.length > 0 && quest.some((q) => q && q.done !== true);
+  }
+
+  /** P0-1: persistent starter-quest row under the day panel — the
+   *  current step highlighted gold, done steps checked off green. */
+  function drawQuestRow(state) {
+    if (!starterVisible(state)) return;
+    const quest = questOf(state);
+    let current = true;
+    const parts = quest.map((q) => {
+      const done = q && q.done === true;
+      const isCur = !done && current;
+      if (!done) current = false;
+      return {
+        text: `${done ? '✓' : isCur ? '▶' : '○'} ${q && q.label ? q.label : ''}`,
+        color: done ? '#63c74d' : isCur ? '#f2c94c' : '#8b93a3',
+      };
+    });
+    const sep = '  →  ';
+    ctx.font = font(12, true);
+    let total = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      total += ctx.measureText(parts[i].text).width;
+      if (i < parts.length - 1) total += ctx.measureText(sep).width;
+    }
+    const w = M.min(900, total + 28);
+    const x = (W - w) / 2;
+    panel(x, 72, w, 24);
+    let cx = x + 14;
+    for (let i = 0; i < parts.length; i += 1) {
+      text(parts[i].text, cx, 88, 12, parts[i].color, 'left', true);
+      cx += ctx.measureText(parts[i].text).width;
+      if (i < parts.length - 1) {
+        text(sep, cx, 88, 12, '#8b93a3', 'left', true);
+        cx += ctx.measureText(sep).width;
+      }
+    }
+  }
+
   /** The full inventory panel (Batch 6): on-demand only, toggled with I.
    *  Top-right, as before — the corner is free now that it is not always
    *  on, and the small minimap lives top-right too, so this panel draws
@@ -4609,10 +4690,14 @@ export function createRenderer(canvas) {
       // Seven entries cannot fit one 1240 px line even at 10 px (measured
       // 1368 px), so the Warden crafts show only once the keeper actually
       // holds a Heart — before that they would only ever say "need heart".
+      // P1-2: the bench-crafts line itself stays hidden until the player
+      // holds one of the crafts' distinctive materials (glowdust / shell
+      // / fang / meat) — before that it reads as noise on the cover.
       const inv = invOf(state);
+      const hasBenchMat = inv.glowdust > 0 || inv.shell > 0 || inv.fang > 0 || inv.meat > 0;
       line = inv.heart > 0
         ? `[Z] Blade ${costStr(COSTS.blade)}  ·  [X] W-Plate ${costStr(COSTS.wardplate)}`
-        : '[V] Mothwing  ·  [B] Lamp  ·  [G] Plate  ·  [J] Charm  ·  [K] Boots — bench crafts';
+        : hasBenchMat ? '[V] Mothwing  ·  [B] Lamp  ·  [G] Plate  ·  [J] Charm  ·  [K] Boots — bench crafts' : '';
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
     }
@@ -5396,38 +5481,55 @@ export function createRenderer(canvas) {
   /** Boss HP bars: the Hollow Warden while its fight is active, and the
    *  Grey Alpha while it hunts — a wide bar above the hotbar, so the
    *  fight reads even when the boss is off-screen. */
-  function drawBossBar(state) {
+  /** The active bosses (Warden awake, Alpha chasing/staring). */
+  function bossList(state) {
     const bosses = [];
     for (const w of arr(state.wolves)) {
       if (!w) continue;
       if (w.kind === 'warden' && (w.mode || w.state) !== 'dormant') bosses.push({ name: 'Hollow Warden 空洞看守', w, color: '#b678e0' });
       else if (w.kind === 'alpha' && (w.mode === 'chase' || w.mode === 'stare')) bosses.push({ name: 'Grey Alpha 灰阿尔法', w, color: '#e5534b' });
     }
+    return bosses;
+  }
+
+  /** Top of the screen, under the day panel: the name glyphs clear the
+   *  day panel bottom (68), the quest row (72-96) and the deep warning
+   *  (76-106) by shifting down when either is showing. */
+  function bossBarTop(state) {
+    let top = 88;
+    if (starterVisible(state)) top = M.max(top, 116);
+    if (state && state.deepWarning === true) top = M.max(top, 124);
+    return top;
+  }
+
+  /** Boss bars live at the top now, stacked down from bossBarTop —
+   *  clear of the fight, and (two bosses + large map, which spans
+   *  y130-590) side by side, so no bar drops into the map overlay. */
+  function drawBossBar(state) {
+    const bosses = bossList(state);
     if (bosses.length === 0) return;
+    const top = bossBarTop(state);
+    if (state.ui && state.ui.largeMap && bosses.length > 1) {
+      for (let i = 0; i < bosses.length; i += 1) {
+        drawOneBossBar(bosses[i], i === 0 ? (W - 620) / 2 : (W + 20) / 2, top, 300);
+      }
+      return;
+    }
     const w = 420;
     const x = (W - w) / 2;
-    // The large-map overlay spans y 130..590: a bar at y 530 sits inside
-    // it and reads as covered. While the map is open the bars move above
-    // it, just under the day panel (bottom ~60): first bar y 100, the
-    // second 56.
-    const baseY = (state.ui && state.ui.largeMap) ? 100 : 530;
-    for (let i = 0; i < bosses.length; i += 1) {
-      const b = bosses[i];
-      // 44 px apart, not 30: a 24 px panel with its 12 px name drawn
-      // ending at y - 6 needs a gap of 42+, or the lower bar's name
-      // hides behind the upper bar's panel when both bosses are active
-      // (night 3+). 38 px still clipped the glyph tops.
-      const y = baseY - i * 44;
-      const hp = num(b.w.hp, 0);
-      const maxHp = M.max(1, num(b.w.maxHp, 1));
-      panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
-      text(b.name, W / 2, y - 6, 12, '#eef1f5', 'center', true);
-      fill('#0c0f18');
-      rect(x + 10, y + 8, w - 20, 10);
-      fill(b.color);
-      rect(x + 11, y + 9, (w - 22) * clamp01(hp / maxHp), 8);
-      text(`${M.max(0, M.round(hp))} / ${M.round(maxHp)}`, x + w - 12, y + 17, 10, '#eef1f5', 'right', true);
-    }
+    for (let i = 0; i < bosses.length; i += 1) drawOneBossBar(bosses[i], x, top + i * 44, w);
+  }
+
+  function drawOneBossBar(b, x, y, w) {
+    const hp = num(b.w.hp, 0);
+    const maxHp = M.max(1, num(b.w.maxHp, 1));
+    panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
+    text(b.name, x + w / 2, y - 6, 12, '#eef1f5', 'center', true);
+    fill('#0c0f18');
+    rect(x + 10, y + 8, w - 20, 10);
+    fill(b.color);
+    rect(x + 11, y + 9, (w - 22) * clamp01(hp / maxHp), 8);
+    text(`${M.max(0, M.round(hp))} / ${M.round(maxHp)}`, x + w - 12, y + 17, 10, '#eef1f5', 'right', true);
   }
 
   function drawBanner(state) {
@@ -5444,7 +5546,13 @@ export function createRenderer(canvas) {
     const msg = String(b.text);
     const w = M.min(680, 44 + msg.length * 9.4);
     const x = (W - w) / 2;
-    const y = state && state.deepWarning === true ? 152 : 122;
+    let y = state && state.deepWarning === true ? 152 : 122;
+    // Boss bars now live at the top: keep the banner below them.
+    const bosses = bossList(state);
+    if (bosses.length > 0) {
+      const rows = (state.ui && state.ui.largeMap && bosses.length > 1) ? 1 : bosses.length;
+      y = M.max(y, bossBarTop(state) + rows * 44 + 8);
+    }
     ctx.globalAlpha = a;
     fill('#0c0f18');
     rect(x + 3, y + 3, w, 34);
@@ -6073,7 +6181,9 @@ export function createRenderer(canvas) {
       drawPointers(state);
       drawBuildGhost(state);
       drawVitals(state, num(best, 0));
+      drawResourceBar(state);
       drawDayPanel(state);
+      drawQuestRow(state);
       drawHintBar(state);
       drawHotbar(state);
       drawMinimap(state);
