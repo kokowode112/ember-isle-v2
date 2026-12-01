@@ -3720,6 +3720,22 @@ export function createRenderer(canvas) {
       textOutlined(f.text || '', s.x, s.y - 44 - rise, 15, f.color || '#f2c94c', 'center', true);
       ctx.globalAlpha = 1;
     }
+
+    // Boss warning: a pulsing red ring + "!" at the arrival point, for
+    // the 2 s before the boss appears (see bossDirector in world.js).
+    if (state.bossWarn) {
+      const bw = state.bossWarn;
+      const s = worldToScreen(num(bw.x, island.cx), num(bw.y, island.cy));
+      const pulse = 0.6 + 0.4 * Math.sin(num(state.elapsed, 0) * 8);
+      ctx.globalAlpha = clamp01(pulse);
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 26, 0, M.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      textOutlined('!', s.x, s.y - 34, 22, '#ff3b30', 'center', true);
+    }
     ctx.restore();
 
     if (dark > 0.02) drawLighting(state, island, dark, ember);
@@ -5350,7 +5366,7 @@ export function createRenderer(canvas) {
         dot(num(w.x, 0), num(w.y, 0), 4 * k, '#8be06e');
       } else if (w.kind === 'warden') {
         // Hollow Warden: a large purple-red dot with a gold ring. Awake
-        // it always shows; asleep at its fixed point it shows only to
+        // it always shows; asleep at its random arrival point it shows only to
         // the Memory Compass — the fight is opt-in, not a beacon.
         const mode = w.mode || w.state || 'dormant';
         const compass = Array.isArray(state.accessories) && state.accessories.indexOf('compass') >= 0;
@@ -5394,6 +5410,11 @@ export function createRenderer(canvas) {
         if (!w || (w.kind !== 'alpha' && w.kind !== 'warden')) continue;
         ring(num(w.x, 0), num(w.y, 0), 9 * k, '#f2c94c', 2);
       }
+    }
+    // Boss warning: the arrival point shows as a red dot + ring.
+    if (state.bossWarn) {
+      dot(num(state.bossWarn.x, 0), num(state.bossWarn.y, 0), 8 * k, '#ff3b30');
+      ring(num(state.bossWarn.x, 0), num(state.bossWarn.y, 0), 12 * k, '#ff3b30', 2);
     }
     // Player: white arrow, 8 px, with facing (north-up, no rotation).
     const pp = toMap(px, py);

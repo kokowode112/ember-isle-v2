@@ -6,38 +6,11 @@
 // fixed step and returns what happened as bit flags.
 //
 // STATE SHAPE (world.state — the contract render.js / shots.js build
-// against; do not rename fields): seed, elapsed (=time), day, timeSeconds,
-// timeOfDay (0..1), phase ('day'|'dusk'|'night'|'dawn'), phaseT, isNight
-// (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
-// {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
-// gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart,herb,resin,shard,salve,fish,eel,koi,pearl} (also state.inv), tools
-// {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots,blade,wardplate,compass}, weapon ('none'|'hatchet'|'bow'|'shiv'|'blade'), armour
-// ('none'|'cloak'|'mothwing'|'plate'|'wardplate' — one at a time; tools.* is ownership, armour is what is worn),
-// accessories ['lamp','charm','boots','compass'] (up to 2 — pick two of four), maxHp,
-// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist,secondwind,bane,masterkeeper}, talentPanel, clouds [{x,y,t,dur}],
-// shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
-// wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), fishing {x,y,state,t,biteT} | null, lastStandUses,
-// nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal'|'seashell'|'shorecrab',x,y,
-// alive,active,regrowT,variant,species,read,text,index}] (stones also in
-// state.stones, same objects), stones [{index,x,y,text,read}], structures
-// [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap'|'rtrap'|'fence'|'watchtower'|'farm',x,y,lit,berries,t}], wolves
-// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat'|'crab'|'mimic'|'warden',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded'|'shell'|'disguise'|'reveal'|'dormant'|'sweep'|'fireline'|'return',state (mirror; tamed reads 'chase'),facing,hitFlash,
-// stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
-// lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
-// quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
-// stonesRead, signalUnlocked, signalBuilt, alphaDrivenOff, stoneBlessing,
-// finalWave, rescuePending, eventsSeen, lastStandUsed, outcome (null|
-// 'won'|'lost'), outcomeReason ('rescued'|'slain'|'starved'|''), won, dead,
-// runStory, summary {nights,friends,stones,events,goalsDone}, ship
-// {x,y,progress}, banner {text,sub,t,dur}, dawnSummary {title,t,lines,
-// night,friends,stonesRead,score,nextGoal}, stonePanel {text,index} | null,
-// tooFar {x,y,t} | null, tutToast, toasts [{text,kind,t,dur}], floaters
-// [{x,y,text,life,maxLife}], zone ('meadow'|'wildwood'|'deep'), deepWarning,
-// sanityFray (=whisper), lightRadius, shake, explored (Set "gx,gy"),
-// mapCell (120), showMinimap, muted, newBest, ui {minimap,muted,help,hover,
-// showGoals,showInventory,largeMap}.
+// against; do not rename fields): see the state literal in buildState()
+// below — every field is commented where it is defined, including the
+// wolves [{id,kind,hp,maxHp,mode,state,...}] and structures entries.
+// Boss arrivals live in state.alphaAt/alphaSpot/wardenAt/wardenSpot/
+// bossWarn (see bossDirector).
 //
 // WORLD API — createWorld(seed): { state, reset, step, clickAt, tryGatherAt,
 // tryAttackAt, tryInteract, tryBuild, tryCraft, eatBerry, cookMeal,
@@ -59,6 +32,7 @@ export const EVENT_OVER = 4; // run ended
 export const EVENT_EVENT = 8; // island event
 export const EVENT_DAWN = 16; // dawn broke
 export const EVENT_WIN = 32; // rescued at dawn
+export const EVENT_BOSS = 64; // a boss warning fired (roar + red marker)
 
 function clamp(value, min, max) {
   return value < min ? min : value > max ? max : value;
@@ -242,10 +216,22 @@ export function createWorld(seed) {
       shots: [], // arcing spore shots in flight {x, y, tx, ty, t, dur}
       lastStandUsed: false,
       lastStandUses: 0, // Second Wind (S4) lets Last Stand trigger twice per run
-      wardenSpawned: false, // the Hollow Warden has appeared at its fixed point
+      wardenSpawned: false, // the Hollow Warden has appeared (random arrival point)
       wardenDefeated: false,
       wardenActive: false, // a Warden fight is under way (boss bar + minimap)
       waveDelayed: false, // a night wave held back while a Warden fight runs
+      // -- random boss refresh: both bosses arrive at a random time and
+      // place in the night, never with the dusk wave and never on the
+      // keeper's doorstep. Each night schedules at most one Alpha; the
+      // Warden is scheduled once per run (night 3+).
+      alphaAt: 0, // elapsed s when the next Grey Alpha appears (0 = none scheduled)
+      alphaSpot: null, // {x, y} — the Alpha's random arrival point, picked at dusk
+      alphaWarned: false, // the 2 s roar + red-marker warning has fired
+      alphaNight: 0, // the night the Alpha was scheduled for (one per night)
+      wardenAt: 0, // elapsed s when the Hollow Warden appears (0 = none scheduled)
+      wardenSpot: null, // {x, y} — the Warden's random arrival point in the Deep Isle
+      wardenWarned: false, // the 2 s roar + red-marker warning has fired
+      bossWarn: null, // {kind 'alpha'|'warden', x, y, t} — the warning marker render draws
       compassSpot: null, // {x, y, taken} — the Memory Compass, once all 5 stones are read
       fishing: null, // {x, y, state 'waiting'|'bite', t, biteT} — a cast line, or null
       outcome: null,
@@ -844,8 +830,8 @@ export function createWorld(seed) {
       fireDirY: 0,
       fireLockX: x,
       fireLockY: y,
-      homeX: kind === 'warden' ? MONSTERS.warden.spawnX : x,
-      homeY: kind === 'warden' ? MONSTERS.warden.spawnY : y,
+      homeX: x, // the Warden's home is wherever it arrived, not a fixed point
+      homeY: y,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -859,7 +845,6 @@ export function createWorld(seed) {
     }
     const night = state.day;
     let count = night === 1 ? 2 : Math.min(2 + night, 5);
-    const alpha = night >= 2;
     if (state.signalBuilt) {
       count += 2;
       state.finalWave = true;
@@ -874,11 +859,9 @@ export function createWorld(seed) {
       spawnWolf('wolf', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
         { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
     }
-    if (alpha) {
-      const angle = rng() * Math.PI * 2;
-      spawnWolf('alpha', state.player.x + Math.cos(angle) * 700, state.player.y + Math.sin(angle) * 700,
-        { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
-    }
+    // The Grey Alpha no longer rides in with the wave: it arrives later
+    // in the night, at a random time and place (see bossDirector). The
+    // wave is wolves only, so the banner counts wolves only.
     // Cinder Moths gather at the nearest firelight from night 1: a small
     // swarm on night 1 (the night must stay winnable), a full swarm later.
     // No fire, no moths.
@@ -920,7 +903,7 @@ export function createWorld(seed) {
         }
       }
     }
-    const wolfTotal = count + (alpha ? 1 : 0);
+    const wolfTotal = count;
     const mothNote = moths > 0 ? ` + ${moths} moths by the fire` : '';
     const wispNote = wisps > 0 ? ` + ${wisps} wisps` : '';
     const batNote = bats > 0 ? ` + ${bats} nightwings` : '';
@@ -937,6 +920,218 @@ export function createWorld(seed) {
     if (night === 1 && !state.signalBuilt) {
       pushToast('Wolves! Click one to strike — or stand by the fire.', 'warn');
     }
+  }
+
+  /** Random boss refresh: both bosses arrive at a random time and place
+   *  in the night, with a 2 s roar + red-marker warning first. Spots are
+   *  picked far from the keeper, the spawn point and any lit fire, so the
+   *  arrival is a hunt, never an ambush on the doorstep — and the two
+   *  bosses can never land on the keeper together: their arrivals are
+   *  kept 30 s apart and their spots 600 px apart (see scheduleWarden /
+   *  pickWardenSpot), and either one skips the night if it cannot fit
+   *  before dawn. */
+  function bossSpotClear(x, y) {
+    if (dist(x, y, state.player.x, state.player.y) < 300) return false;
+    if (dist(x, y, SPAWN.x, SPAWN.y) < 350) return false;
+    const fire = nearestLitFire(x, y);
+    if (fire && dist(x, y, fire.fire.x, fire.fire.y) < 250) return false;
+    // Never inside a tree or a rock, and never on top of the other boss —
+    // alive now, or already booked to arrive (its picked spot).
+    for (const n of state.nodes) {
+      if (!n.alive || (n.kind !== 'tree' && n.kind !== 'rock')) continue;
+      if (dist(x, y, n.x, n.y) < 45) return false;
+    }
+    for (const w of state.wolves) {
+      if ((w.kind === 'alpha' || w.kind === 'warden') && dist(x, y, w.x, w.y) < 500) return false;
+    }
+    if (state.alphaSpot && dist(x, y, state.alphaSpot.x, state.alphaSpot.y) < 500) return false;
+    if (state.wardenSpot && dist(x, y, state.wardenSpot.x, state.wardenSpot.y) < 500) return false;
+    return true;
+  }
+
+  /** A random Alpha arrival point: 550-950 px from the keeper, inside
+   *  the island. Best fallback: the clearest ring point tried, so the
+   *  old 700 px ring is only ever a last resort, never water. */
+  function pickAlphaSpot() {
+    let best = null;
+    let bestScore = -1;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 550 + rng() * 400;
+      const x = state.player.x + Math.cos(angle) * radius;
+      const y = state.player.y + Math.sin(angle) * radius;
+      if (dist(x, y, ISLAND.centre, ISLAND.centre) > ISLAND.edge - 50) continue;
+      if (bossSpotClear(x, y)) return { x, y };
+      const score = dist(x, y, state.player.x, state.player.y);
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+    if (best) return best;
+    const angle = rng() * Math.PI * 2;
+    return { x: state.player.x + Math.cos(angle) * 700, y: state.player.y + Math.sin(angle) * 700 };
+  }
+
+  /** A random Warden arrival point: anywhere in the Deep Isle ring
+   *  (1380-1540 px from the island centre), at least 600 px from a live
+   *  Alpha — the two bosses never land together. Falls back to the old
+   *  fixed point if no clear spot. */
+  function pickWardenSpot() {
+    const alpha = state.wolves.find((w) => w.kind === 'alpha');
+    let best = null;
+    let bestScore = -1;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = 1380 + rng() * 160;
+      const x = ISLAND.centre + Math.cos(angle) * radius;
+      const y = ISLAND.centre + Math.sin(angle) * radius;
+      if (zoneAt(x, y) !== 'deep') continue;
+      const score = dist(x, y, state.player.x, state.player.y);
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+      if (!bossSpotClear(x, y)) continue;
+      if (alpha && dist(x, y, alpha.x, alpha.y) < 600) continue;
+      return { x, y };
+    }
+    if (best) return best;
+    return { x: MONSTERS.warden.spawnX, y: MONSTERS.warden.spawnY };
+  }
+
+  /** Spawn the Grey Alpha at its picked spot, in the 7 s staring
+   *  standoff — the same arrival the old wave gave it, just later. */
+  function spawnAlphaNow() {
+    const spot = state.alphaSpot || pickAlphaSpot();
+    state.alphaSpot = null;
+    state.alphaAt = 0;
+    state.alphaWarned = false;
+    state.bossWarn = null;
+    spawnWolf('alpha', spot.x, spot.y, { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
+  }
+
+  /** Spawn the Hollow Warden at its picked spot, dormant until a keeper
+   *  comes within 300 px at night — same as the old fixed point. */
+  function spawnWardenNow() {
+    const spot = state.wardenSpot || pickWardenSpot();
+    state.wardenSpot = null;
+    state.wardenAt = 0;
+    state.wardenWarned = false;
+    state.bossWarn = null;
+    state.wardenSpawned = true;
+    spawnWolf('warden', spot.x, spot.y, { mode: 'dormant' });
+  }
+
+  /** Schedule the night's Alpha: one per night from night 2, arriving
+   *  10-70 s after dusk (dusk + night last 80 s, so it always lands
+   *  while it is dark). Too late in the night to fit: skip, next night. */
+  function scheduleAlpha() {
+    if (state.day < 2 || state.alphaNight === state.day) return;
+    if (state.wolves.some((w) => w.kind === 'alpha')) return;
+    const at = state.elapsed + 10 + rng() * 60;
+    if (at - state.elapsed > 160 - state.timeSeconds - 2) return;
+    state.alphaNight = state.day;
+    state.alphaSpot = pickAlphaSpot();
+    state.alphaAt = at;
+    state.alphaWarned = false;
+  }
+
+  /** Schedule the Warden: once per run, night 3+, arriving 10-55 s into
+   *  the night (the night lasts 65 s). Never while a final-wave defence
+   *  is running — the rescue path never needs the fight. Kept apart
+   *  from the Alpha in time (never within 30 s of its arrival) and in
+   *  space (never within 600 px of it, see pickWardenSpot): the two
+   *  bosses can never land on the keeper together. Too late in the
+   *  night to fit: skip, next night. */
+  function scheduleWarden() {
+    if (state.day < 3 || state.wardenSpawned || state.wardenDefeated) return;
+    if (state.finalWave || state.rescuePending) return;
+    if (state.wardenAt > 0) return;
+    if (state.phase !== 'night') return;
+    let at = state.elapsed + 10 + rng() * 45;
+    if (state.alphaAt > 0 && at < state.alphaAt + 30) at = state.alphaAt + 30 + rng() * 10;
+    if (at - state.elapsed > 160 - state.timeSeconds - 2) return;
+    state.wardenSpot = pickWardenSpot();
+    state.wardenAt = at;
+    state.wardenWarned = false;
+  }
+
+  /** Fire the 2 s warning for a boss: a roar (EVENT_BOSS), a red marker
+   *  at the arrival point, and a toast naming it. */
+  function warnBoss(kind, spot) {
+    state.bossWarn = { kind, x: spot.x, y: spot.y, t: 2 };
+    if (kind === 'alpha') {
+      pushToast('A roar splits the night — the Grey Alpha approaches!', 'warn');
+    } else {
+      pushToast('Something stirs in the deepest Deep Isle…', 'warn');
+    }
+    return EVENT_BOSS;
+  }
+
+  /** The keeper may have walked onto the picked spot since dusk: if it
+   *  is no longer clear when the warning is due, pick a fresh one. */
+  function recheckSpot(kind) {
+    const key = kind === 'alpha' ? 'alphaSpot' : 'wardenSpot';
+    const spot = state[key];
+    state[key] = null; // keep the check from tripping on its own spot
+    state[key] = spot && bossSpotClear(spot.x, spot.y) ? spot
+      : kind === 'alpha' ? pickAlphaSpot() : pickWardenSpot();
+  }
+
+  /** Per-tick boss director: schedule, warn 2 s early, spawn on time,
+   *  and drop any pending arrival when daylight returns. */
+  function bossDirector(dt) {
+    const dark = state.phase === 'dusk' || state.phase === 'night';
+    if (!dark) {
+      state.alphaAt = 0;
+      state.alphaSpot = null;
+      state.alphaWarned = false;
+      state.wardenAt = 0;
+      state.wardenSpot = null;
+      state.wardenWarned = false;
+      state.bossWarn = null;
+      return 0;
+    }
+    let events = 0;
+    if (state.bossWarn) {
+      state.bossWarn.t -= dt;
+      if (state.bossWarn.t <= 0) state.bossWarn = null;
+    }
+    // The Alpha: one per night from night 2.
+    const alphaAlive = state.wolves.some((w) => w.kind === 'alpha');
+    if (state.day >= 2 && !alphaAlive && state.alphaAt === 0 && state.alphaNight !== state.day) {
+      scheduleAlpha();
+    }
+    if (state.alphaAt > 0 && !state.alphaWarned && state.elapsed >= state.alphaAt - 2) {
+      recheckSpot('alpha');
+      state.alphaWarned = true;
+      events |= warnBoss('alpha', state.alphaSpot);
+    }
+    if (state.alphaAt > 0 && state.elapsed >= state.alphaAt) spawnAlphaNow();
+    // The Warden: once per run, night 3+. scheduleWarden keeps it apart
+    // from the Alpha in time and space, and skips the night if it cannot
+    // fit before dawn.
+    if (state.phase === 'night' && !state.wardenSpawned && !state.wardenDefeated
+      && !state.finalWave && !state.rescuePending && state.wardenAt === 0) {
+      scheduleWarden();
+    }
+    if (state.wardenAt > 0 && !state.wardenWarned && state.elapsed >= state.wardenAt - 2) {
+      // A signal-fire defence started since scheduling: stand down, the
+      // rescue path never needs this fight.
+      if (state.finalWave || state.rescuePending) {
+        state.wardenAt = 0;
+        state.wardenSpot = null;
+        state.wardenWarned = false;
+      } else {
+        recheckSpot('warden');
+        state.wardenWarned = true;
+        events |= warnBoss('warden', state.wardenSpot);
+      }
+    }
+    if (state.wardenAt > 0 && state.elapsed >= state.wardenAt) {
+      if (state.finalWave || state.rescuePending) {
+        state.wardenAt = 0;
+        state.wardenSpot = null;
+        state.wardenWarned = false;
+        state.bossWarn = null;
+      } else spawnWardenNow();
+    }
+    return events;
   }
 
   /** Daytime ambient boars: one spawns near the Wildwood edge (1200-1350 px
@@ -2778,6 +2973,7 @@ export function createWorld(seed) {
   function onPhaseEnter(next) {
     if (next === 'dusk') {
       spawnWave();
+      scheduleAlpha(); // the night's Alpha: random time, random place
     } else if (next === 'dawn') {
       state.nightsSurvived += 1;
       const nextGoal = state.goals.find((g) => !g.done);
@@ -3066,17 +3262,10 @@ export function createWorld(seed) {
         }
       }
 
-      // -- night-3+ Hollow Warden: one dormant guardian at its fixed
-      // point in the deepest Deep Isle. It wakes only when a keeper
-      // comes within 300 px at night, and never spawns during the final
-      // signal-fire defence wave — the fight is optional, the rescue
-      // path never needs it.
-      if (state.day >= 3 && state.phase === 'night' && !state.wardenSpawned
-        && !state.wardenDefeated && !state.finalWave && !state.rescuePending) {
-        state.wardenSpawned = true;
-        spawnWolf('warden', MONSTERS.warden.spawnX, MONSTERS.warden.spawnY, { mode: 'dormant' });
-        pushToast('Something stirs in the deepest Deep Isle…', 'warn');
-      }
+      // -- random boss refresh: the Alpha and the Warden arrive at a
+      // random time and place in the night, with a 2 s warning first
+      // (see bossDirector). No fixed point, no fixed time any more.
+      events |= bossDirector(dt);
 
       // -- Batch C buildings: farms regrow, and a manned watchtower
       // reveals the fog around it.
@@ -3213,6 +3402,9 @@ export function createWorld(seed) {
     const savedDay = state.day;
     state.day = night;
     spawnWave();
+    // Staging a wave with its boss: the Alpha arrives with the wave here
+    // (live play schedules it at a random time instead — see bossDirector).
+    if (withAlpha === undefined ? night >= 2 : withAlpha) spawnAlphaNow();
     state.day = savedDay;
   }
 
