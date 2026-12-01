@@ -2252,6 +2252,10 @@ export function createWorld(seed) {
       events |= completeGoal('campfire');
       events |= completeStarter('campfire');
       pushToast('Campfire lit — wolves keep their distance.', 'info');
+      // No bench yet: point at the real pre-dusk goal — Bench, then Hatchet.
+      if (!state.structures.some((s) => s.kind === 'bench')) {
+        pushToast('Night is coming — build a Bench (Tab), then craft the Ember Hatchet (1).', 'info');
+      }
     } else if (kind === 'bench') {
       events |= completeGoal('bench');
       pushToast("Keeper's Bench built — weapons on the hotbar (1-4), more crafts on V / B / G / J / K.", 'info');

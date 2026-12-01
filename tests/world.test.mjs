@@ -840,6 +840,23 @@ test('lone-wolf howl toast names both choices: berries (F) or click to strike', 
   assert.equal(howl.text, 'A lone wolf answers a distant howl… — offer berries (F), or click it to strike.');
 });
 
+test('campfire built with no bench toasts the Bench-then-Hatchet next step; with a bench it stays quiet', () => {
+  const world = createWorld(55);
+  const { state } = world;
+  world.stageGive({ wood: 30, stone: 30 });
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  assert.ok(state.toasts.some((t) => t.text === 'Night is coming — build a Bench (Tab), then craft the Ember Hatchet (1).'),
+    'first campfire should point at Bench + Hatchet');
+
+  const withBench = createWorld(56);
+  withBench.stageGive({ wood: 30, stone: 30 });
+  assert.equal(withBench.tryBuild('bench').result, 'built');
+  withBench.state.toasts.length = 0;
+  assert.equal(withBench.tryBuild('campfire').result, 'built');
+  assert.ok(!withBench.state.toasts.some((t) => /build a Bench/.test(t.text)),
+    'with a bench already up, the campfire must not repeat the Bench toast');
+});
+
 test('clicking a distant memory stone is too far; up close it reads', () => {
   const world = createWorld(42);
   const { state } = world;
