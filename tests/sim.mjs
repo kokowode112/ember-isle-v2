@@ -286,8 +286,16 @@ function makeWinBot() {
     else if (!s.signalBuilt && s.stonesRead >= 3) reserve = 16;
     else if (!s.signalBuilt) reserve = 2; // keep 2 wood to feed at the stones
     else if (!s.tools.bow && inv.root >= 2 && inv.fibre >= 4) reserve = 2; // keep 2 wood for the bow
-    if (s.meters.ember < 30 && inv.wood > reserve) w.feedEmber();
-    else if (s.meters.ember < 55 && inv.wood > reserve + 6) w.feedEmber();
+    // The signal cannot be built until the Alpha is driven off (night 2),
+    // and a starved Ember shrinks the fire ring to 120 — at that ring a
+    // keeper standing 110 px from the fire is in bite range of the whole
+    // pack. So while the Ember is under 50, feed it down to a 2-wood
+    // reserve instead of hoarding 16 for the signal: signal wood is
+    // re-gathered on day 3, a dead keeper gathers nothing. (Seeds 2/6
+    // entered dusk on Ember ~27/40 with 16 wood banked and never fed.)
+    const feedReserve = (!s.signalBuilt && s.stonesRead >= 3 && s.meters.ember < 50) ? 2 : reserve;
+    if (s.meters.ember < 30 && inv.wood > feedReserve) w.feedEmber();
+    else if (s.meters.ember < 55 && inv.wood > feedReserve + 6) w.feedEmber();
 
     const hostile = nearestHostile(w);
     const night = s.phase === 'night' || s.phase === 'dusk';
@@ -342,7 +350,22 @@ function makeWinBot() {
     if (cloud && cloud.d < 55) {
       const dx = p.x - cloud.cloud.x;
       const dy = p.y - cloud.cloud.y;
-      const d = Math.hypot(dx, dy) || 1;
+      const d = Math.hypot(dx, dy);
+      if (d < 1) {
+        // The cloud is exactly on the keeper (a shot locks where it stood):
+        // the zero vector goes nowhere, so the keeper used to stand in the
+        // gas taking 2/s. Step away from the fire — outwards, into open
+        // ground. (Stepping towards the fire wedges the keeper in the
+        // pocket between the campfire and the bench, where every step is
+        // blocked and the shelling never stops.)
+        if (fire) {
+          const fx = p.x - fire.s.x;
+          const fy = p.y - fire.s.y;
+          const fd = Math.hypot(fx, fy) || 1;
+          return { x: fx / fd, y: fy / fd, sprint: false };
+        }
+        return { x: 1, y: 0, sprint: false };
+      }
       return { x: dx / d, y: dy / d, sprint: false };
     }
 
@@ -357,17 +380,40 @@ function makeWinBot() {
       }
     }
 
-    // Night: stay by the fire, befriend or fight what comes close — and hunt
-    // the wolves circling the fire ring, so their nearby drain on sanity ends.
-    // Only wolves and the Alpha are worth chasing into the dark: a Spitter
-    // is shot from the fire with the bow, and a Lurker cannot breach by it.
+    // Night: hug the fire, befriend or fight what comes close — and hunt
+    // the wolves circling the fire ring, so their nearby drain on sanity
+    // ends. A Spitter with no bow to answer it is walked down once night
+    // has started, and a Lurker cannot breach by the fire.
     if (night) {
       if (fire) {
-        if (hostile && hostile.d < 280 && hostile.d > 135 && s.meters.health > 45
-          && (hostile.wolf.kind === 'wolf' || hostile.wolf.kind === 'alpha')) {
+        // No bow yet: a Spitter shelling from 220-300 bleeds the keeper out
+        // (6 damage every 2.5 s, plus the cloud it leaves) while the keeper
+        // just stands at the fire. Walk it down instead — it flees at 170,
+        // the keeper walks at 230, and two hatchet swings kill it. Only
+        // when nothing is in melee range, only while healthy enough
+        // that the walk out is not a suicide run — and only once night has
+        // properly started: chasing one at dusk runs the keeper out of the
+        // fire ring just as the wave spawns (seeds 1/3/6 died that way).
+        const spitter = nearestOfKind(w, 'spitter');
+        if (spitter && s.phase === 'night' && !s.tools.bow && spitter.d > 135 && spitter.d <= 320
+          && !(hostile && hostile.d < 140) && s.meters.health > 45) {
+          return toward(w, spitter.wolf.x, spitter.wolf.y, false);
+        }
+        // Hunt what circles just outside swing range: wolves and the Alpha
+        // out to 280, and — once night has started — wisps/moths just past
+        // it: a wisp hovers ~148 px off a fire-hugging keeper, draining
+        // sanity, and never comes closer.
+        if (hostile && hostile.d > 135 && s.meters.health > 45
+          && (((hostile.wolf.kind === 'wolf' || hostile.wolf.kind === 'alpha') && hostile.d < 280)
+            || (s.phase === 'night' && (hostile.wolf.kind === 'wisp' || hostile.wolf.kind === 'moth') && hostile.d < 175))) {
           return toward(w, hostile.wolf.x, hostile.wolf.y, false);
         }
-        if (fire.d > 110) return toward(w, fire.s.x, fire.s.y, false);
+        // Hug the fire: at 42-45 px from it, even a 120 px fire ring keeps
+        // wolves 75+ px off (bite range 70) while they stay inside swing
+        // range (140). Standing 110 px out — the old spot — puts the keeper
+        // in bite range of the whole pack the moment the Ember drops and
+        // the ring shrinks to 120 (seeds 2/6 died that way on night 2).
+        if (fire.d > 45) return toward(w, fire.s.x, fire.s.y, false);
         return { x: 0, y: 0, sprint: false };
       }
       return { x: 0, y: 0, sprint: false };
