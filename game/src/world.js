@@ -909,10 +909,7 @@ export function createWorld(seed) {
         wisps = night === 2 ? MONSTERS.wisp.waveNight2 : MONSTERS.wisp.waveLater;
         for (let i = 0; i < wisps; i += 1) {
           const angle = rng() * Math.PI * 2;
-          // Night 1 only: spawn 520-620 px out, at the screen edge, so the
-      // 7 s stare is a visible standoff instead of an off-screen ambush.
-      const radius = night === 1 ? 620 - rng() * 100
-        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
           spawnWolf('wisp', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
             { mode: 'chase', wave: true });
         }
@@ -922,10 +919,7 @@ export function createWorld(seed) {
         bats = night === 2 ? MONSTERS.bat.waveNight2 : MONSTERS.bat.waveLater;
         for (let i = 0; i < bats; i += 1) {
           const angle = rng() * Math.PI * 2;
-          // Night 1 only: spawn 520-620 px out, at the screen edge, so the
-      // 7 s stare is a visible standoff instead of an off-screen ambush.
-      const radius = night === 1 ? 620 - rng() * 100
-        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
           spawnWolf('bat', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
             { mode: 'circle', wave: true });
         }
@@ -2906,10 +2900,10 @@ export function createWorld(seed) {
       state.tooFar.t += dt;
       if (state.tooFar.t > 1.2) state.tooFar = null;
     }
-    // First-minute pointer to the nearest tree.
-    if (!harmless && !state.discoveredGather && !state.tutToast && state.elapsed > 3) {
+    // First-frame pointer to the nearest tree.
+    if (!harmless && !state.discoveredGather && !state.tutToast && state.elapsed > 0) {
       state.tutToast = true;
-      pushToast('Walk close (WASD), then click the tree', 'info');
+      pushToast('Click a tree to gather wood', 'info');
     }
     for (let i = state.toasts.length - 1; i >= 0; i -= 1) {
       state.toasts[i].t += dt;

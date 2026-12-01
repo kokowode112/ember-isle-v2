@@ -880,6 +880,16 @@ test('P0-3: a Warden fight holds the night wave back until the fight ends', () =
   assert.ok(state.banner && state.banner.text.includes('Night 3'), 'the held wave brings its banner');
 });
 
+test('opening toast fires on frame 1: "Click a tree to gather wood"', () => {
+  const world = createWorld(60);
+  const { state } = world;
+  assert.equal(state.toasts.length, 0, 'no toast before the first step');
+  world.step(STEP, IDLE, false);
+  assert.ok(state.toasts.some((t) => t.text === 'Click a tree to gather wood'),
+    'the first step should already show the gather prompt');
+  assert.equal(state.tutToast, true);
+});
+
 test('clicking a distant memory stone is too far; up close it reads', () => {
   const world = createWorld(42);
   const { state } = world;
