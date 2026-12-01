@@ -263,9 +263,9 @@ function runGame() {
         if (i >= 0 && i < n && x - x0 - i * 140 <= 132) return ROW2_KEYS[i];
       }
     }
-    // Row 3 (Batch C): 4 x 148px + 8px gaps at y 614..660, centred —
+    // Row 3 (Batch C): 4 x 148px + 8px gaps at y 514..560, centred —
     // the same availability rule as row 2, mirrored in row3Visible().
-    if (y >= 614 && y <= 660) {
+    if (y >= 514 && y <= 560) {
       if (!row3Visible()) return '';
       const total = 4 * 148 + 3 * 8;
       const x0 = (FIELD.width - total) / 2;

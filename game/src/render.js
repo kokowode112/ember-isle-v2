@@ -3866,47 +3866,68 @@ export function createRenderer(canvas) {
     { key: 'ember', label: 'Ember', color: '#ffb347', dark: '#7a4d12' },
   ];
 
+  /** A pixel-rounded bar: 2 px stepped corners, the Terraria-style
+   *  silhouette the rest of the HUD uses. Fill it with a gradient. */
+  function pixelBarPath(x, y, w, h) {
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y);
+    ctx.lineTo(x + w - 2, y);
+    ctx.lineTo(x + w, y + 2);
+    ctx.lineTo(x + w, y + h - 2);
+    ctx.lineTo(x + w - 2, y + h);
+    ctx.lineTo(x + 2, y + h);
+    ctx.lineTo(x, y + h - 2);
+    ctx.lineTo(x, y + 2);
+    ctx.closePath();
+  }
+
+  /** Batch D: the vitals as one compact pixel-art cluster — icon + slim
+   *  gradient bar + number beside the bar, never a label pasted on it.
+   *  The icon says what the meter is; low meters (< 25) flash red. */
   function drawVitals(state, best) {
-    const w = 252;
-    panel(14, 14, w, 132);
-    let y = 30;
+    const w = 208;
+    const rowH = 17;
+    const h = 10 + METER_DEFS.length * rowH + 4;
+    panel(14, 14, w, h);
+    let y = 14 + 10;
     for (const def of METER_DEFS) {
       const max = def.key === 'health' ? M.max(1, num(state.maxHp, 100)) : 100;
       const value = clamp(meterOf(state, def.key, 100), 0, max);
-      drawMeterIcon(def.key, 28, y + 6);
-      const bx = 40;
-      const bw = 150;
+      const frac = clamp01(value / max);
+      const low = value < 25;
+      drawMeterIcon(def.key, 30, y + 5);
+      const bx = 42;
+      const bw = 118;
+      const bh = 9;
+      // Track: dark, pixel-rounded, with a faint rim.
+      pixelBarPath(bx, y, bw, bh);
       fill('#0c0f18');
-      rect(bx, y, bw, 13);
-      const segs = 24;
-      const segW = (bw - 2) / segs;
-      for (let i = 0; i < segs; i += 1) {
-        const on = (i + 1) / segs <= value / max;
-        fill(on ? def.color : def.dark);
-        rect(bx + 1 + i * segW, y + 1, segW - 1, 11);
-      }
-      textOutlined(def.label, bx + 4, y + 11, 10, '#eef1f5', 'left');
-      text(String(M.round(value)), 200, y + 11, 12, value < 25 ? '#ff8a7a' : '#eef1f5', 'left', true);
-      y += 21;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(238, 241, 245, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Fill: vertical gradient (bright top, deep bottom) clipped to the
+      // rounded track, plus a 2 px sheen — Endesga-32, Terraria-style.
+      ctx.save();
+      pixelBarPath(bx, y, bw, bh);
+      ctx.clip();
+      const grad = ctx.createLinearGradient(0, y, 0, y + bh);
+      grad.addColorStop(0, def.color);
+      grad.addColorStop(1, def.dark);
+      if (low) ctx.globalAlpha = 0.7 + M.sin(clock * 6) * 0.3;
+      fill(grad);
+      rect(bx, y, M.max(0, bw * frac), bh);
+      ctx.globalAlpha = 0.3;
+      fill('#ffffff');
+      rect(bx, y, M.max(0, bw * frac), 2);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+      // The number sits beside the bar, never on it.
+      text(String(M.round(value)), bx + bw + 8, y + 8, 11, low ? '#ff8a7a' : '#eef1f5', 'left', true);
+      y += rowH;
     }
-    // No Score/Best/goals-count line here any more (Batch 6): Score lives
-    // next to the day panel, Best only on the end and pause screens.
-  }
-
-  /** The one always-on objective line: the next undone goal only. The
-   *  full 8-goal checklist lives in the L overlay and the pause screen. */
-  function drawCurrentGoal(state) {
-    const goals = arr(state.goals);
-    const next = nextUndoneGoal(goals);
-    const y = 154;
-    panel(14, y, 252, 30);
-    if (next) {
-      text('▶', 26, y + 20, 13, '#f2c94c', 'left', true);
-      text(next, 44, y + 20, 13, '#eef1f5', 'left');
-    } else if (goals.length > 0) {
-      text('★ All goals done!', 26, y + 20, 13, '#63c74d', 'left', true);
-    }
-    text('[L]', 252, y + 20, 11, '#8b93a3', 'right', true);
+    // Score lives on-demand now (goals panel, pause screen) — nothing
+    // else shares this corner.
   }
 
   /** The full 8-goal checklist + starter quest, as a centred overlay —
@@ -3928,6 +3949,7 @@ export function createRenderer(canvas) {
     rect(0, 0, W, H);
     panel(x, y, w, h);
     text(`Goals ${doneCount}/${goals.length}`, W / 2, y + 34, 18, '#f2c94c', 'center', true);
+    text(`Score ${num(state.score, 0)}`, x + w - 24, y + 32, 14, '#f2c94c', 'right', true);
     let ry = y + 60;
     for (const g of goals) {
       const done = g && g.done === true;
@@ -3959,8 +3981,8 @@ export function createRenderer(canvas) {
     rect(x + 16, 46, w - 32, 7);
     fill('#f2c94c');
     rect(x + 17, 47, (w - 34) * frac, 5);
-    // The one always-on Score number, just right of the day panel.
-    text(`Score ${num(state.score, 0)}`, x + w + 14, 36, 14, '#f2c94c', 'left', true);
+    // No Score here any more (Batch D): it lives on-demand in the goals
+    // panel (L) and on the pause screen.
     if (state && state.deepWarning === true) {
       const bw = 420;
       const bx = (W - bw) / 2;
@@ -4109,7 +4131,7 @@ export function createRenderer(canvas) {
       const inv = invOf(state);
       line = inv.heart > 0
         ? `[Z] Blade ${costStr(COSTS.blade)}  ·  [X] W-Plate ${costStr(COSTS.wardplate)}`
-        : `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  [G] Plate ${costStr(COSTS.plate)}  ·  [J] Charm ${costStr(COSTS.charm)}  ·  [K] Boots ${costStr(COSTS.boots)}`;
+        : '[V] Mothwing  ·  [B] Lamp  ·  [G] Plate  ·  [J] Charm  ·  [K] Boots — bench crafts';
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal), 1 boar meat or 1 crab meat (+100 hunger)';
     }
@@ -4216,7 +4238,9 @@ export function createRenderer(canvas) {
     if (row2.some((b) => b.can)) row(row2, 566, 132);
     // Row 3 (Batch C): the new buildings — Watchtower on Y, the rest on
     // click. Same availability rule as row 2: hidden until one of them
-    // can actually be built. It sits at y 614, between row 2 and row 1.
+    // can actually be built. It sits at y 514, above row 2: the hint bar
+    // owns y 618..650, so the old y 614 overlapped it (and the bench
+    // hint line).
     const rtrapN = arr(state.structures).filter((s) => s && s.kind === 'rtrap').length;
     const fenceN = arr(state.structures).filter((s) => s && s.kind === 'fence').length;
     const row3 = [
@@ -4225,7 +4249,7 @@ export function createRenderer(canvas) {
       { key: 'click', name: `R-Trap ${rtrapN}/2`, cost: costStr(COSTS.rtrap), can: afford(COSTS.rtrap, inv) && rtrapN < 2 },
       { key: 'click', name: `Fence ${fenceN}/6`, cost: costStr(COSTS.fence), can: afford(COSTS.fence, inv) && fenceN < 6 },
     ];
-    if (row3.some((b) => b.can)) row(row3, 614, 148);
+    if (row3.some((b) => b.can)) row(row3, 514, 148);
   }
 
   /** Shared map painter: a circular, north-up, top-down map (Batch 6).
@@ -5171,7 +5195,6 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) {
       drawPointers(state);
       drawVitals(state, num(best, 0));
-      drawCurrentGoal(state);
       drawDayPanel(state);
       drawHintBar(state);
       drawHotbar(state);
