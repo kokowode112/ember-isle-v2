@@ -404,6 +404,161 @@ export function createWorld(seed) {
     return hasAccessory('boots') ? BOOTS.telegraphBonus : 0;
   }
 
+  /** Turn the keeper to face a point: an attack, a chop or a read
+   *  always looks at its target — the swing arc and the body flip in
+   *  render.js both follow player.facing, so a hit that lands while
+   *  facing the other way used to draw the swing on the wrong side. */
+  function faceToward(x, y) {
+    const dx = x - state.player.x;
+    const dy = y - state.player.y;
+    if (dx !== 0 || dy !== 0) state.player.facing = Math.atan2(dy, dx);
+  }
+
+  // -- solid ground: trunks, boulders, memory stones and raised
+  // structures are solid — the keeper slides along them instead of
+  // walking through them. Bushes, herbs, crystals, shells, shore
+  // crabs and flat traps are low enough to step over. Radii are the
+  // drawn ground footprints (trunk 8 px + root flare, boulder base,
+  // stone base, fire ring) — the canopy overhangs overhead and the
+  // keeper walks under it, as the art already draws it.
+  const SOLID_NODE_RADIUS = { tree: 12, rock: 16, stone: 12 };
+  const SOLID_STRUCTURE_RADIUS = {
+    campfire: 16, bench: 20, shelter: 20, signal: 22, fence: 14, watchtower: 20, farm: 20,
+  };
+
+  /** The first solid whose circle overlaps (x, y), or null. */
+  function solidAt(x, y) {
+    for (const n of state.nodes) {
+      if (!n.alive) continue; // a chopped stump is not solid
+      const r = SOLID_NODE_RADIUS[n.kind];
+      if (r === undefined) continue;
+      const rr = r + PLAYER.radius;
+      const dx = x - n.x;
+      const dy = y - n.y;
+      if (dx * dx + dy * dy < rr * rr) return { x: n.x, y: n.y, r: rr };
+    }
+    for (const s of state.structures) {
+      const r = SOLID_STRUCTURE_RADIUS[s.kind];
+      if (r === undefined) continue;
+      const rr = r + PLAYER.radius;
+      const dx = x - s.x;
+      const dy = y - s.y;
+      if (dx * dx + dy * dy < rr * rr) return { x: s.x, y: s.y, r: rr };
+    }
+    return null;
+  }
+
+  /** Push the keeper out of any solid they stand inside (a structure
+   *  placed on their feet, a knockback into a trunk): a few passes
+   *  settle overlapping circles, so the keeper can never be wedged. */
+  function pushOutOfSolids() {
+    for (let pass = 0; pass < 3; pass += 1) {
+      const hit = solidAt(state.player.x, state.player.y);
+      if (!hit) return;
+      const dx = state.player.x - hit.x;
+      const dy = state.player.y - hit.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 0.01) {
+        // Exactly on top of the solid (a build on the keeper's own
+        // feet): the radial has no direction, so step out along the
+        // keeper's facing instead — the old `|| 1` fallback pushed by
+        // a zero vector and left the keeper wedged forever.
+        const fx = Math.cos(state.player.facing);
+        const fy = Math.sin(state.player.facing);
+        state.player.x = hit.x + fx * hit.r;
+        state.player.y = hit.y + fy * hit.r;
+      } else {
+        state.player.x = hit.x + (dx / d) * hit.r;
+        state.player.y = hit.y + (dy / d) * hit.r;
+      }
+    }
+  }
+
+  /** Move the keeper by (dx, dy) with collision: the full step first,
+   *  then axis-separated (the classic wall slide), then a slide along
+   *  the blocking circle's tangent — the tangent's sign follows the
+   *  intended move, so even a dead-centre approach slips around the
+   *  trunk instead of sticking to it. A final push-out guarantees the
+   *  keeper never ends a move inside a solid. */
+  function movePlayer(dx, dy) {
+    const px = state.player.x;
+    const py = state.player.y;
+    if (!solidAt(px + dx, py + dy)) { state.player.x = px + dx; state.player.y = py + dy; return; }
+    const len = Math.hypot(dx, dy);
+    // Axis-separated: only an axis that actually carries the move
+    // counts. A negligible component (a 0.01 px westward drift on a
+    // due-north walk) used to "succeed" trivially and swallow the
+    // whole step — the keeper crept at 0.6 px/s against the rock
+    // instead of sliding around it, and the win-path bot starved
+    // there. Below a quarter of the step, the axis is noise: skip it
+    // and let the tangent slide below carry the keeper around.
+    if (Math.abs(dx) >= len * 0.25 && !solidAt(px + dx, py)) { state.player.x = px + dx; return; }
+    if (Math.abs(dy) >= len * 0.25 && !solidAt(px, py + dy)) { state.player.y = py + dy; return; }
+    const hit = solidAt(px + dx, py + dy);
+    if (hit) {
+      const nx = px - hit.x;
+      const ny = py - hit.y;
+      const nl = Math.hypot(nx, ny) || 1;
+      let tx = -ny / nl;
+      let ty = nx / nl;
+      if (tx * dx + ty * dy < 0) { tx = -tx; ty = -ty; }
+      const len = Math.hypot(dx, dy);
+      if (!solidAt(px + tx * len, py + ty * len)) {
+        state.player.x = px + tx * len;
+        state.player.y = py + ty * len;
+        return;
+      }
+    }
+    pushOutOfSolids();
+  }
+
+  /** A build spot is blocked when it would land inside a live tree, a
+   *  rock or a memory stone — or inside another raised structure
+   *  (positions are clamped to the build margin first, the same clamp
+   *  placeBuilt applies). Two solid structures never share ground:
+   *  their collision circles would overlap and wedge the keeper
+   *  between them with no way out. Flat traps still stack on one
+   *  trigger point — that is long-standing behaviour, and traps are
+   *  not solid. */
+  function spotBlocked(x, y, kind) {
+    const cx = clamp(x, 60, ISLAND.size - 60);
+    const cy = clamp(y, 60, ISLAND.size - 60);
+    const r = (SOLID_STRUCTURE_RADIUS[kind] || 0) + 4;
+    for (const n of state.nodes) {
+      if (!n.alive) continue;
+      const nr = SOLID_NODE_RADIUS[n.kind];
+      if (nr === undefined) continue;
+      const rr = nr + r;
+      const dx = cx - n.x;
+      const dy = cy - n.y;
+      if (dx * dx + dy * dy < rr * rr) return true;
+    }
+    const sr = SOLID_STRUCTURE_RADIUS[kind];
+    if (sr !== undefined) {
+      for (const s of state.structures) {
+        const or = SOLID_STRUCTURE_RADIUS[s.kind];
+        if (or === undefined) continue;
+        const rr = sr + or;
+        const dx = cx - s.x;
+        const dy = cy - s.y;
+        if (dx * dx + dy * dy < rr * rr) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Clamp a point to the island disc (the shore), like the keeper's
+   *  own edge clamp in step(). */
+  function clampToIsland(x, y) {
+    const d = dist(x, y, ISLAND.centre, ISLAND.centre);
+    if (d <= ISLAND.edge) return { x, y };
+    const scale = ISLAND.edge / d;
+    return {
+      x: ISLAND.centre + (x - ISLAND.centre) * scale,
+      y: ISLAND.centre + (y - ISLAND.centre) * scale,
+    };
+  }
+
   /** Walk speed: Boarhide Boots +25, Stoneback Plate -10 (sprinting is a
    *  burst and is unchanged). */
   function playerWalkSpeed() {
@@ -601,8 +756,15 @@ export function createWorld(seed) {
         const d = dist(w.x, w.y, state.player.x, state.player.y);
         if (d < WOLF.lastStandRadius && d > 0.01) {
           const push = WOLF.lastStandKnockback;
-          w.x += ((w.x - state.player.x) / d) * push;
-          w.y += ((w.y - state.player.y) / d) * push;
+          // The shove never throws a wolf off the island: clamp the
+          // landing spot to the shore (a wolf past the edge used to
+          // stand in the sea until it chased back).
+          const landed = clampToIsland(
+            w.x + ((w.x - state.player.x) / d) * push,
+            w.y + ((w.y - state.player.y) / d) * push,
+          );
+          w.x = landed.x;
+          w.y = landed.y;
           w.mode = 'flee';
           w.fleeT = 2;
         }
@@ -1759,6 +1921,10 @@ export function createWorld(seed) {
           // A shelled crab is invulnerable from the front — a wolf cannot
           // aim for its back, so the shell holds against it.
           if (reachableFoe.kind === 'crab' && reachableFoe.mode === 'shell') return 0;
+          // A sleeping Warden wakes when a friend's teeth find it, exactly
+          // as it wakes for the keeper's own blade — a tamed wolf used to
+          // chew it to death while it slept.
+          if (reachableFoe.kind === 'warden' && reachableFoe.mode === 'dormant') activateWarden(reachableFoe);
           reachableFoe.hp -= WOLF.tameDamage;
           reachableFoe.hitFlash = 1;
           maybeShell(reachableFoe);
@@ -1964,6 +2130,7 @@ export function createWorld(seed) {
       if (d < bestD) { bestD = d; best = node; }
     }
     if (!best) return { result: 'nothing', events: 0 };
+    faceToward(best.x, best.y);
     if (dist(state.player.x, state.player.y, best.x, best.y) > PLAYER.attackRange) return { result: 'too-far', events: 0 };
     if (state.player.gatherT > 0) return { result: 'cooldown', events: 0 };
     return { result: 'gathered', kind: best.kind, events: gatherNode(best) };
@@ -1971,6 +2138,7 @@ export function createWorld(seed) {
 
   function readStone(stone) {
     if (state.meters.ember < BUILD.emberToReadStone) return { result: 'too-dim', events: 0 };
+    faceToward(stone.x, stone.y);
     stone.read = true;
     // The rune flares teal as it is read — the stone answers.
     burst(stone.x, stone.y, 34, 'spark', 8, { color: '#8ff5e0', speed: 70, up: 90 });
@@ -2023,6 +2191,7 @@ export function createWorld(seed) {
    *  Nightwing is only hittable on the ground, right after its swoop. */
   function dealRangedHit(wolf) {
     if (wolf.kind === 'bat' && wolf.mode !== 'grounded') return { result: 'too-high', events: 0 };
+    faceToward(wolf.x, wolf.y);
     const base = WEAPONS.bow.damage + (state.talents.sharp ? TALENTS.sharp.attack : 0);
     const struck = attackDamageVs(wolf, base); // Beast Slayer + Charm crit
     // An arrow is not a hatchet: a crab's shell halves it from the front,
@@ -2040,8 +2209,13 @@ export function createWorld(seed) {
     if (wolf.kind === 'mimic' && wolf.mode === 'disguise') revealMimic(wolf);
     const d = dist(wolf.x, wolf.y, state.player.x, state.player.y) || 1;
     if (damage > 0) {
-      wolf.x += ((wolf.x - state.player.x) / d) * 12;
-      wolf.y += ((wolf.y - state.player.y) / d) * 12;
+      // The arrow's shove never pushes a wolf off the island.
+      const shoved = clampToIsland(
+        wolf.x + ((wolf.x - state.player.x) / d) * 12,
+        wolf.y + ((wolf.y - state.player.y) / d) * 12,
+      );
+      wolf.x = shoved.x;
+      wolf.y = shoved.y;
     }
     // A brief arrow streak so the shot reads on screen — a real burst
     // this time, with a life that step() decays (the old single spark
@@ -2063,6 +2237,7 @@ export function createWorld(seed) {
       if (d < bestD) { bestD = d; best = wolf; }
     }
     if (!best) return { result: 'nothing', events: 0 };
+    faceToward(best.x, best.y);
     if (dist(state.player.x, state.player.y, best.x, best.y) > WEAPONS.bow.range) return { result: 'too-far', events: 0 };
     if (state.player.attackT > 0) return { result: 'cooldown', events: 0 };
     return dealRangedHit(best);
@@ -2077,6 +2252,7 @@ export function createWorld(seed) {
       if (d < bestD) { bestD = d; best = wolf; }
     }
     if (!best) return { result: 'nothing', events: 0 };
+    faceToward(best.x, best.y);
     // A Nightwing circling, telegraphing or swooping is out of reach — only
     // the 1 s grounded window after a swoop can be hit, melee or arrow.
     if (best.kind === 'bat' && best.mode !== 'grounded') return { result: 'too-high', events: 0 };
@@ -2147,8 +2323,13 @@ export function createWorld(seed) {
     }
     const d = dist(best.x, best.y, state.player.x, state.player.y) || 1;
     if (damage > 0) {
-      best.x += ((best.x - state.player.x) / d) * 24;
-      best.y += ((best.y - state.player.y) / d) * 24;
+      // The swing's shove never pushes a monster off the island.
+      const shoved = clampToIsland(
+        best.x + ((best.x - state.player.x) / d) * 24,
+        best.y + ((best.y - state.player.y) / d) * 24,
+      );
+      best.x = shoved.x;
+      best.y = shoved.y;
     }
     if (best.hp <= 0) return { result: best.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(best) };
     maybeShell(best);
@@ -2268,17 +2449,37 @@ export function createWorld(seed) {
     const check = buildCheck(kind);
     if (check !== 'ok') return { result: check, events: 0 };
     if (dist(x, y, state.player.x, state.player.y) > BUILD.placeRange) return { result: 'too-far', events: 0 };
+    // A structure never goes down inside a live tree, a rock or a
+    // memory stone — the ghost spot is refused instead of burying the
+    // build in a trunk.
+    if (spotBlocked(x, y, kind)) {
+      pushToast('No room there — a tree or rock is in the way.', 'warn');
+      return { result: 'blocked', events: 0 };
+    }
     return placeBuilt(kind, x, y);
   }
 
   /** Build at the keeper's feet, ahead of where they face (the old
-   *  one-key builds, now routed through the same checks). */
+   *  one-key builds, now routed through the same checks). The search
+   *  fans out: the facing ray first, then ±45°, ±90°, ±135° and
+   *  behind, near to far. A ray-only search steps a build past a tree
+   *  and a fire until it lands out of bench (140 px) and cooking
+   *  reach — the fan finds the clear spot beside the keeper instead,
+   *  so a bench built by a tree is still a bench the keeper can use. */
   function tryBuild(kind) {
-    return tryBuildAt(
-      kind,
-      state.player.x + Math.cos(state.player.facing) * BUILD.placeOffset,
-      state.player.y + Math.sin(state.player.facing) * BUILD.placeOffset,
-    );
+    const check = buildCheck(kind);
+    if (check !== 'ok') return { result: check, events: 0 };
+    const angles = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2,
+      (3 * Math.PI) / 4, (-3 * Math.PI) / 4, Math.PI];
+    for (let d = BUILD.placeOffset; d <= BUILD.placeRange; d += 30) {
+      for (const a of angles) {
+        const x = state.player.x + Math.cos(state.player.facing + a) * d;
+        const y = state.player.y + Math.sin(state.player.facing + a) * d;
+        if (!spotBlocked(x, y, kind)) return placeBuilt(kind, x, y);
+      }
+    }
+    pushToast('No room here — a tree or rock is in the way.', 'warn');
+    return { result: 'blocked', events: 0 };
   }
 
   /** Seat an accessory in one of the two slots. Only two fit: seating a
@@ -2594,6 +2795,7 @@ export function createWorld(seed) {
     }
     if (!wolf) return { result: 'no-wolf', events: 0 };
     if (state.inventory.berries < 2) return { result: 'need-berries', events: 0 };
+    faceToward(wolf.x, wolf.y);
     state.inventory.berries -= 2;
     wolf.tamed = true;
     wolf.mode = 'tamed';
@@ -2645,6 +2847,7 @@ export function createWorld(seed) {
   function harvestFarm(farm) {
     const berries = farm.berries || 0;
     if (berries <= 0) return { result: 'not-ripe', events: 0 };
+    faceToward(farm.x, farm.y);
     farm.berries = 0;
     farm.t = 0;
     state.inventory.berries += berries;
@@ -2654,6 +2857,10 @@ export function createWorld(seed) {
   }
 
   // -- fishing (Batch F) --
+  /** Reeling in only works near the bobber: the line stays where it
+   *  was cast, and a keeper who wandered off must walk back to it. */
+  const REEL_RANGE = 400;
+
   /** Cast a line: needs the rod, and the keeper must stand close to the
    *  shore — the bobber lands just past the island edge, in the water. */
   function castLine() {
@@ -2662,6 +2869,8 @@ export function createWorld(seed) {
     if (dCentre < ISLAND.edge - FISHING.shoreDist) return { result: 'need-shore', events: 0 };
     const dirX = dCentre > 0.01 ? (state.player.x - ISLAND.centre) / dCentre : 1;
     const dirY = dCentre > 0.01 ? (state.player.y - ISLAND.centre) / dCentre : 0;
+    // The keeper faces the water while the line is out.
+    state.player.facing = Math.atan2(dirY, dirX);
     state.fishing = {
       x: ISLAND.centre + dirX * (ISLAND.edge + FISHING.castBeyond),
       y: ISLAND.centre + dirY * (ISLAND.edge + FISHING.castBeyond),
@@ -2685,6 +2894,13 @@ export function createWorld(seed) {
       state.fishing = null;
       pushToast('Reeled in too early — the fish never came.', 'info');
       return { result: 'too-early', events: 0 };
+    }
+    // The line is still in the water where it was cast: reeling in
+    // from across the island used to catch fish from 1600 px away.
+    // The bite stays on the hook while the keeper walks back.
+    if (dist(state.player.x, state.player.y, f.x, f.y) > REEL_RANGE) {
+      pushToast('Too far from the line — walk back to the bobber!', 'warn');
+      return { result: 'too-far', events: 0 };
     }
     state.fishing = null;
     // The catch breaks the surface — a bigger splash than the cast.
@@ -2902,16 +3118,27 @@ export function createWorld(seed) {
     // A stagger timer ticks down first: while it runs the keeper is
     // knocked around and no movement key answers.
     if (player.kbT > 0) player.kbT = Math.max(0, player.kbT - dt);
-    const moving = !player.kbT && move && (move.x !== 0 || move.y !== 0);
+    // A move vector longer than 1 (an unnormalised diagonal from a
+    // caller that skipped input.moveVector) would run faster than the
+    // walk speed: clamp it to unit length, and drop non-finite input
+    // instead of letting NaN into the position.
+    let mx = 0;
+    let my = 0;
+    if (move && Number.isFinite(move.x) && Number.isFinite(move.y)) {
+      mx = move.x;
+      my = move.y;
+      const len = Math.hypot(mx, my);
+      if (len > 1) { mx /= len; my /= len; }
+    }
+    const moving = !player.kbT && (mx !== 0 || my !== 0);
     player.moving = !!moving;
     if (moving) {
       const sprinting = !!move.sprint && state.meters.stamina > 0;
       // Boarhide Boots +25, Stoneback Plate -10 (sprint is a burst).
       const speed = sprinting ? PLAYER.sprintSpeed : playerWalkSpeed();
       player.sprinting = sprinting;
-      player.x += move.x * speed * dt;
-      player.y += move.y * speed * dt;
-      player.facing = Math.atan2(move.y, move.x);
+      movePlayer(mx * speed * dt, my * speed * dt);
+      player.facing = Math.atan2(my, mx);
       const dCentre = dist(player.x, player.y, ISLAND.centre, ISLAND.centre);
       if (dCentre > ISLAND.edge) {
         const scale = ISLAND.edge / dCentre;
@@ -2929,10 +3156,13 @@ export function createWorld(seed) {
       player.sprinting = false;
     }
     // Knockback slide: the keeper slides away from the blow, the push
-    // decaying fast, and stops at the island's edge.
+    // decaying fast, and stops at the island's edge — and at any trunk
+    // or raised structure in the way (the slide used to carry the
+    // keeper straight through a tree).
     if (player.kbVX || player.kbVY) {
       player.x += player.kbVX * dt;
       player.y += player.kbVY * dt;
+      pushOutOfSolids();
       const decay = Math.max(0, 1 - dt * 5);
       player.kbVX *= decay;
       player.kbVY *= decay;
@@ -3130,6 +3360,21 @@ export function createWorld(seed) {
       const py = wolf.y;
       events |= updateWolf(wolf, dt, harmless);
       if (state.wolves.includes(wolf)) {
+        // No monster ever drifts further out to sea than where it
+        // started: a step that would carry it further from the island
+        // centre than it already is, past the shore, is undone — a
+        // fleeing wolf, a panicked spitter or a circling nightwing
+        // rides the rim instead of running off into the water. A step
+        // back toward the island is always allowed, so a wave wolf
+        // spawned in the shallows still walks in at its old pace
+        // (clamping it to the shore instead teleported it to the ring
+        // and broke the night-1 sanity balance).
+        const dBefore = dist(px, py, ISLAND.centre, ISLAND.centre);
+        const dAfter = dist(wolf.x, wolf.y, ISLAND.centre, ISLAND.centre);
+        if (dAfter > ISLAND.edge && dAfter > dBefore) {
+          wolf.x = px;
+          wolf.y = py;
+        }
         // Render mirrors: facing follows movement, state mirrors mode.
         if (wolf.x !== px || wolf.y !== py) wolf.facing = Math.atan2(wolf.y - py, wolf.x - px);
         wolf.state = wolf.mode === 'tamed' ? 'chase' : wolf.mode;
