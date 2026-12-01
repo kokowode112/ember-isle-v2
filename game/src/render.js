@@ -1191,6 +1191,126 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Batch C: the new buildings, same pixel idiom as bench/trap. */
+  function drawWatchtower(sx, sy) {
+    groundShadow(sx, sy, 22);
+    // Four legs, a platform, a railing and a little thatch roof — the
+    // tallest thing the keeper can build, so it reads from anywhere.
+    fill('#14141e');
+    rect(sx - 20, sy - 58, 40, 58);
+    fill('#5a3a22');
+    rect(sx - 18, sy - 52, 5, 52);
+    rect(sx + 13, sy - 52, 5, 52);
+    rect(sx - 16, sy - 30, 32, 4);
+    fill('#7a5230');
+    rect(sx - 22, sy - 58, 44, 7);
+    fill('#a8763e');
+    rect(sx - 22, sy - 58, 44, 2);
+    fill('#5a3a22');
+    rect(sx - 20, sy - 66, 4, 8);
+    rect(sx + 16, sy - 66, 4, 8);
+    rect(sx - 20, sy - 66, 40, 3);
+    // Thatch roof + a gold beacon that pulses like the campfire ember.
+    fill('#c8a24a');
+    ctx.beginPath();
+    ctx.moveTo(sx - 26, sy - 64);
+    ctx.lineTo(sx, sy - 80);
+    ctx.lineTo(sx + 26, sy - 64);
+    ctx.closePath();
+    ctx.fill();
+    fill('#8a6a2a');
+    rect(sx - 26, sy - 65, 52, 2);
+    const pulse = 0.5 + M.sin(clock * 3 + sx) * 0.25;
+    fill(`rgba(242, 201, 76, ${pulse})`);
+    rect(sx - 2, sy - 56, 4, 4);
+    fill('#fdf3c8');
+    rect(sx - 1, sy - 55, 2, 2);
+  }
+
+  function drawFarm(sx, sy, berries) {
+    groundShadow(sx, sy, 20);
+    // Tilled soil, three crop rows; ripe berries read as red dots, green
+    // sprouts while the crop is still growing.
+    fill('#14141e');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 24, 10, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#3a2412');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 22, 9, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#5a3a22');
+    rect(sx - 18, sy - 4, 36, 2);
+    rect(sx - 18, sy + 1, 36, 2);
+    const ripe = berries > 0;
+    for (let i = -1; i <= 1; i += 1) {
+      for (let j = -1; j <= 1; j += 1) {
+        if (ripe) {
+          fill('#e5534b');
+          rect(sx + i * 11 - 2, sy + j * 4 - 6, 4, 4);
+          fill('#79d95f');
+          rect(sx + i * 11 - 1, sy + j * 4 - 8, 2, 2);
+        } else {
+          fill('#79d95f');
+          rect(sx + i * 11 - 1, sy + j * 4 - 7, 2, 4);
+          fill('#3f8f31');
+          rect(sx + i * 11 - 3, sy + j * 4 - 5, 2, 2);
+        }
+      }
+    }
+  }
+
+  function drawRtrap(sx, sy) {
+    // A reinforced trap: the plain trap's pit, but amber spikes and a
+    // gold resin ring — it reads as the stronger trap at a glance.
+    groundShadow(sx, sy, 11);
+    fill('#14141e');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 12, 6, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill('#3a2412');
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 10, 5, 0, 0, M.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f2a541';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 12, 6, 0, 0, M.PI * 2);
+    ctx.stroke();
+    fill('#f2a541');
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(sx + i * 6 - 3, sy + 2);
+      ctx.lineTo(sx + i * 6, sy - 13);
+      ctx.lineTo(sx + i * 6 + 3, sy + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    fill('#fdf3c8');
+    rect(sx - 3, sy - 11, 1, 2);
+    rect(sx + 3, sy - 11, 1, 2);
+  }
+
+  function drawFence(sx, sy) {
+    groundShadow(sx, sy, 16);
+    // A short palisade run: three posts, two rails, pointed tops.
+    fill('#5a3a22');
+    for (const dx of [-16, 0, 16]) {
+      rect(sx + dx - 3, sy - 22, 6, 22);
+      ctx.beginPath();
+      ctx.moveTo(sx + dx - 3, sy - 22);
+      ctx.lineTo(sx + dx, sy - 28);
+      ctx.lineTo(sx + dx + 3, sy - 22);
+      ctx.closePath();
+      ctx.fill();
+    }
+    fill('#7a5230');
+    rect(sx - 19, sy - 16, 38, 3);
+    rect(sx - 19, sy - 8, 38, 3);
+    fill('#a8763e');
+    rect(sx - 19, sy - 16, 38, 1);
+  }
+
   function drawKeeper(sx, sy, player, state, flash) {
     const facing = facingRadians(player);
     const flip = M.cos(facing) < 0 ? -1 : 1;
@@ -2881,6 +3001,10 @@ export function createRenderer(canvas) {
         else if (ref.kind === 'shelter') drawShelter(s.x, s.y);
         else if (ref.kind === 'bench') drawBench(s.x, s.y);
         else if (ref.kind === 'trap') drawTrap(s.x, s.y, ref.sprung === true);
+        else if (ref.kind === 'rtrap') drawRtrap(s.x, s.y);
+        else if (ref.kind === 'fence') drawFence(s.x, s.y);
+        else if (ref.kind === 'watchtower') drawWatchtower(s.x, s.y);
+        else if (ref.kind === 'farm') drawFarm(s.x, s.y, num(ref.berries, 0));
       } else if (entry.kind === 'wolf') {
             let facing = 0;
         const mode = ref.mode || ref.state || 'wander';
@@ -4047,7 +4171,16 @@ export function createRenderer(canvas) {
       ctx.lineWidth = b.can ? 2 : 1;
       ctx.strokeRect(x + 1, y + 1, bw - 2, 44);
       text(`${b.key}  ${b.name}`, x + 10, y + 19, 12, b.can ? '#eef1f5' : '#8b93a3', 'left', true);
-      text(b.cost, x + 10, y + 36, 11, b.can ? '#c8a24a' : '#6e7686', 'left');
+      // A long cost (the Watchtower's four resources) shrinks to fit the
+      // button instead of running off its right edge — same trick as the
+      // hint bar, down to 8 px.
+      let cs = 11;
+      ctx.font = font(cs, false);
+      while (cs > 8 && 10 + ctx.measureText(b.cost).width > bw - 10) {
+        cs -= 1;
+        ctx.font = font(cs, false);
+      }
+      text(b.cost, x + 10, y + 36, cs, b.can ? '#c8a24a' : '#6e7686', 'left');
     };
     const row = (buttons, y, bw) => {
       const total = buttons.length * bw + (buttons.length - 1) * 8;
@@ -4081,6 +4214,18 @@ export function createRenderer(canvas) {
     // hidden instead of showing three greyed-out buttons. main.js mirrors
     // this rule in hotbarKey, so clicks on the empty row hit the world.
     if (row2.some((b) => b.can)) row(row2, 566, 132);
+    // Row 3 (Batch C): the new buildings — Watchtower on Y, the rest on
+    // click. Same availability rule as row 2: hidden until one of them
+    // can actually be built. It sits at y 614, between row 2 and row 1.
+    const rtrapN = arr(state.structures).filter((s) => s && s.kind === 'rtrap').length;
+    const fenceN = arr(state.structures).filter((s) => s && s.kind === 'fence').length;
+    const row3 = [
+      { key: '[Y]', name: 'Watchtower', cost: costStr(COSTS.watchtower), can: afford(COSTS.watchtower, inv) },
+      { key: 'click', name: 'Farm', cost: costStr(COSTS.farm), can: afford(COSTS.farm, inv) },
+      { key: 'click', name: `R-Trap ${rtrapN}/2`, cost: costStr(COSTS.rtrap), can: afford(COSTS.rtrap, inv) && rtrapN < 2 },
+      { key: 'click', name: `Fence ${fenceN}/6`, cost: costStr(COSTS.fence), can: afford(COSTS.fence, inv) && fenceN < 6 },
+    ];
+    if (row3.some((b) => b.can)) row(row3, 614, 148);
   }
 
   /** Shared map painter: a circular, north-up, top-down map (Batch 6).
@@ -4245,6 +4390,12 @@ export function createRenderer(canvas) {
       } else if (st2.kind === 'bench') {
         fill('#a8763e');
         rect(p.x - 4 * k, p.y - 4 * k, 8 * k, 8 * k);
+      } else if (st2.kind === 'watchtower') {
+        fill('#f2c94c');
+        rect(p.x - 4 * k, p.y - 4 * k, 8 * k, 8 * k);
+      } else if (st2.kind === 'farm') {
+        fill('#8be06e');
+        rect(p.x - 3 * k, p.y - 3 * k, 6 * k, 6 * k);
       }
     }
     // Boars show by day (brown); wolves and moths only show at night.
@@ -4293,6 +4444,30 @@ export function createRenderer(canvas) {
         if (mode === 'dormant' && !compass) continue;
         dot(num(w.x, 0), num(w.y, 0), 7 * k, '#c94a8a');
         ring(num(w.x, 0), num(w.y, 0), 10 * k, '#f2c94c', 2);
+      }
+    }
+    // A manned watchtower scouts: wolves within 800 px of it show on the
+    // map even by day (at night they already show — only add the day ones),
+    // with a faint gold ring for the tower's sense.
+    {
+      let tower = null;
+      for (const st2 of arr(state.structures)) {
+        if (st2 && st2.kind === 'watchtower' && M.hypot(num(st2.x, 0) - px, num(st2.y, 0) - py) <= 200) { tower = st2; break; }
+      }
+      if (tower && darknessOf(state) <= 0.5) {
+        ring(num(tower.x, 0), num(tower.y, 0), 800 * s, 'rgba(242, 201, 76, 0.35)', 1);
+        for (const w of arr(state.wolves)) {
+          if (!w) continue;
+          if (M.hypot(num(w.x, 0) - num(tower.x, 0), num(w.y, 0) - num(tower.y, 0)) > 800) continue;
+          if (w.kind === 'wolf') dot(num(w.x, 0), num(w.y, 0), 5 * k, '#e5534b');
+          else if (w.kind === 'moth') dot(num(w.x, 0), num(w.y, 0), 3 * k, '#ffb347');
+          else if (w.kind === 'wisp') dot(num(w.x, 0), num(w.y, 0), 4 * k, '#c9a8ff');
+          else if (w.kind === 'bat') dot(num(w.x, 0), num(w.y, 0), 4 * k, '#7a3a8a');
+          else if (w.kind === 'alpha') {
+            dot(num(w.x, 0), num(w.y, 0), 6 * k, '#ff4d3d');
+            ring(num(w.x, 0), num(w.y, 0), 9 * k, '#f2c94c', 2);
+          }
+        }
       }
     }
     // The Memory Compass: unread stones get a gold ring, and the boss
@@ -4533,7 +4708,7 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 440; // 14 help lines now (rod + fishing added)
+    const h = 488; // 16 help lines now (rod + fishing + buildings added)
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
@@ -4546,6 +4721,8 @@ export function createRenderer(canvas) {
       'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
       'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
       'U — Fishing Rod (bench: 4 wood + 3 fibre) · O — cast a line at the shore, reel in on the bite',
+      'Y — Watchtower (12 wood + 4 stone + 2 resin + 1 shard): stand by it to reveal fog and spot wolves within 800px on the map',
+      'Farm (4 wood + 4 fibre + 1 herb, build row) regrows 3 berries / 60s — click a ripe farm to harvest · R-Trap (cap 2, 60 dmg) · Fence (cap 6, wolves keep 120px away)',
       'Fish by day, Ember Eels by night, Golden Koi off the Deep Isle shore — cook them (C) or feed the Ember (Q).',
       'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
       'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',

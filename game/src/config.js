@@ -134,6 +134,12 @@ export const COSTS = {
   bench: { wood: 10, stone: 6 },
   signal: { wood: 16, stone: 8 },
   trap: { wood: 3, stone: 2 },
+  /** Batch C: the new buildings. The Watchtower drinks Deep Isle
+   *  materials (resin + a shard); the Farm is cheap Meadow work. */
+  watchtower: { wood: 12, stone: 4, resin: 2, shard: 1 },
+  farm: { wood: 4, fibre: 4, herb: 1 },
+  rtrap: { wood: 3, stone: 2, resin: 2 },
+  fence: { wood: 3, fibre: 2 },
   hatchet: { wood: 6, stone: 4 },
   cloak: { fibre: 6, stone: 2, pelt: 1 },
   torch: { wood: 3, stone: 2, pelt: 1 },
@@ -179,6 +185,18 @@ export const FISHING = {
 
 export const BUILD = {
   trapMax: 3,
+  /** Batch C: reinforced traps hit twice as hard (cap 2); fences cap 6. */
+  rtrapMax: 2,
+  rtrapDamage: 60, // vs 30 for a plain spike trap
+  rtrapTrigger: 30, // same trip radius as a plain trap
+  fenceMax: 6,
+  fenceKeepAway: 120, // wolves keep this far from a fence post
+  watchtowerReveal: 600, // fog revealed around a manned tower, px
+  watchtowerSense: 800, // wolves within this of a manned tower show on the map
+  watchtowerNear: 200, // the keeper must stand this close to man the tower
+  farmRegrow: 60, // seconds to regrow a full crop
+  farmYield: 3, // berries per harvest
+  farmMax: 3, // berries a farm holds at most
   stonesToUnlockSignal: 3, // stones to unlock the signal
   emberToReadStone: 50, // read at Ember >= 50
   placeOffset: 48, // ahead of the keeper

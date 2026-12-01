@@ -49,6 +49,9 @@ const FAIL = {
   'need-branch': 'Learn 3 talents in this branch first (capstone)',
   'too-high': 'Too high to hit — wait for it to land',
   'max-traps': 'Already 3 traps set',
+  'max-rtraps': 'Already 2 reinforced traps set',
+  'max-fences': 'Already 6 fences raised',
+  'not-ripe': 'The farm is still growing — berries regrow every 60s',
   'already': 'Already crafted',
 };
 function fail(result, cost) {
@@ -161,6 +164,10 @@ function runGame() {
         return '';
       }
       case 'KeyU': return ok(() => world.tryCraft('rod'), 'crafted', 'craft', COSTS.rod);
+      case 'KeyY': return ok(() => world.tryBuild('watchtower'), 'built', 'craft', COSTS.watchtower);
+      case 'BuildFarm': return ok(() => world.tryBuild('farm'), 'built', 'craft', COSTS.farm);
+      case 'BuildRtrap': return ok(() => world.tryBuild('rtrap'), 'built', 'craft', COSTS.rtrap);
+      case 'BuildFence': return ok(() => world.tryBuild('fence'), 'built', 'craft', COSTS.fence);
       case 'KeyH': case 'Slash':
         world.state.ui.help = !world.state.ui.help;
         return '';
@@ -205,6 +212,7 @@ function runGame() {
    *  near a bench, 132px + 8px gaps, centred. Index -> key code. */
   const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
   const ROW2_KEYS = ['KeyC', 'KeyQ', 'KeyF', 'Digit5', 'Digit6', 'Digit7', 'Digit9', 'Digit0'];
+  const ROW3_KEYS = ['KeyY', 'BuildFarm', 'BuildRtrap', 'BuildFence']; // Batch C build row
   function nearBench() {
     const p = world.state.player;
     for (const s of world.state.structures) {
@@ -255,7 +263,30 @@ function runGame() {
         if (i >= 0 && i < n && x - x0 - i * 140 <= 132) return ROW2_KEYS[i];
       }
     }
+    // Row 3 (Batch C): 4 x 148px + 8px gaps at y 614..660, centred —
+    // the same availability rule as row 2, mirrored in row3Visible().
+    if (y >= 614 && y <= 660) {
+      if (!row3Visible()) return '';
+      const total = 4 * 148 + 3 * 8;
+      const x0 = (FIELD.width - total) / 2;
+      if (x >= x0 && x <= x0 + total) {
+        const i = Math.floor((x - x0) / 156);
+        if (i >= 0 && i < 4 && x - x0 - i * 156 <= 148) return ROW3_KEYS[i];
+      }
+    }
     return '';
+  }
+  /** Row 3 shows only when one of the new buildings can be built. */
+  function row3Visible() {
+    const inv = world.state.inventory;
+    const structs = world.state.structures;
+    const afford = (c) => Object.keys(c).every((k) => (inv[k] || 0) >= c[k]);
+    const count = (kind) => structs.filter((s) => s.kind === kind).length;
+    if (afford(COSTS.watchtower)) return true;
+    if (afford(COSTS.farm)) return true;
+    if (afford(COSTS.rtrap) && count('rtrap') < 2) return true;
+    if (afford(COSTS.fence) && count('fence') < 6) return true;
+    return false;
   }
 
   /** A click: a hotbar button, else the world point under the cursor

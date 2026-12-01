@@ -3120,3 +3120,132 @@ test('feed the Ember: the catch burns, the Pearl brightest', () => {
   assert.equal(state.meters.ember, 80, 'Pearl +25');
   assert.equal(world.feedEmber().result, 'need-wood');
 });
+
+// ---------------------------------------------------------------- Batch C: buildings
+
+test('watchtower: built from wood, stone, resin and a shard; scouts only while manned', () => {
+  const world = createWorld(41);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 12, stone: 4, resin: 2, shard: 1 });
+  assert.equal(world.tryBuild('watchtower').result, 'built');
+  assert.equal(state.inventory.resin, 0, 'the tower drinks Wildwood resin');
+  assert.equal(state.inventory.shard, 0, 'and a Deep Isle shard');
+  assert.equal(state.structures.filter((s) => s.kind === 'watchtower').length, 1);
+  // The keeper stands by the tower (it was placed 48 px ahead).
+  assert.ok(world.activeWatchtower(), 'manned while the keeper stands by it');
+  // Walk away: the tower goes unmanned.
+  state.player.x = C;
+  state.player.y = C;
+  assert.equal(world.activeWatchtower(), null);
+});
+
+test('watchtower reveal: a manned tower lights the fog 600px around it', () => {
+  const world = createWorld(42);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const tower = world.stagePlace('watchtower', state.player.x, state.player.y);
+  assert.ok(world.activeWatchtower(), 'the tower is manned at the keeper\'s feet');
+  // A cell 550 px east of the tower, never walked to.
+  const origin = 1700 - 1630;
+  const cell = state.mapCell;
+  const gx = Math.floor((tower.x + 500 - origin) / cell);
+  const gy = Math.floor((tower.y - origin) / cell);
+  const key = `${gx},${gy}`;
+  assert.equal(state.explored.has(key), false, 'the far cell starts unexplored');
+  world.step(STEP, IDLE, false);
+  assert.equal(state.explored.has(key), true, 'the manned tower reveals the far cell');
+  // Unmanned, the reveal stops: a fresh cell 700 px west (outside the
+  // 600 px reveal) stays dark.
+  state.player.x = C;
+  state.player.y = C;
+  const gx2 = Math.floor((tower.x - 700 - origin) / cell);
+  const key2 = `${gx2},${gy}`;
+  assert.equal(state.explored.has(key2), false, 'the west cell starts unexplored');
+  world.step(STEP, IDLE, false);
+  assert.equal(state.explored.has(key2), false, 'an unmanned tower reveals nothing');
+});
+
+test('farm: planted cheap, regrows 3 berries in 60s, harvested by clicking', () => {
+  const world = createWorld(43);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 4, fibre: 4, herb: 1 });
+  assert.equal(world.tryBuild('farm').result, 'built');
+  const farm = state.structures.find((s) => s.kind === 'farm');
+  assert.equal(farm.berries, 0, 'a new farm starts empty');
+  assert.equal(world.clickAt(farm.x, farm.y).result, 'not-ripe', 'nothing to pick yet');
+  state.meters.hunger = 100;
+  state.meters.ember = 100;
+  stepSeconds(world, 61);
+  assert.equal(farm.berries, 3, 'the crop is ripe after 60 s');
+  assert.equal(world.clickAt(farm.x, farm.y).result, 'harvested');
+  assert.equal(state.inventory.berries, 3);
+  assert.equal(farm.berries, 0, 'harvest empties the farm');
+  state.meters.hunger = 100;
+  state.meters.health = 100;
+  state.meters.ember = 100;
+  world.stageSetTime(0); // a fresh day: no night wave mid-regrow
+  stepSeconds(world, 61);
+  assert.equal(farm.berries, 3, 'it regrows for the next harvest');
+});
+
+test('reinforced trap: cap 2, springs for 60 damage', () => {
+  const world = createWorld(44);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night: wolves hunt, so the wolf walks the trap
+  world.stageGive({ wood: 9, stone: 6, resin: 6 });
+  assert.equal(world.tryBuild('rtrap').result, 'built');
+  assert.equal(world.tryBuild('rtrap').result, 'built');
+  assert.equal(world.tryBuild('rtrap').result, 'max-rtraps');
+  assert.equal(state.structures.filter((s) => s.kind === 'rtrap').length, 2);
+  // A wolf chases the keeper across a reinforced trap: 60 damage. (Both
+  // traps share one spot, so the spring is detected by count, not identity.)
+  const trap = state.structures.find((s) => s.kind === 'rtrap');
+  const wolf = world.spawnWolf('wolf', trap.x - 120, trap.y, { mode: 'chase' });
+  state.player.x = trap.x + 120;
+  state.player.y = trap.y;
+  const hpBefore = wolf.hp;
+  let sprung = false;
+  for (let i = 0; i < 240 && !sprung; i += 1) {
+    world.step(STEP, IDLE, false);
+    sprung = state.structures.filter((s) => s.kind === 'rtrap').length === 1;
+  }
+  assert.ok(sprung, 'the wolf should trip the trap while chasing');
+  assert.equal(hpBefore - wolf.hp, 60, 'a reinforced trap deals 60 damage');
+});
+
+test('fence: cap 6, wolves keep 120px away, the Alpha walks through', () => {
+  const world = createWorld(45);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night: wolves hunt, so they walk the fence line
+  world.stageGive({ wood: 21, fibre: 14 });
+  for (let i = 0; i < 6; i += 1) assert.equal(world.tryBuild('fence').result, 'built');
+  assert.equal(world.tryBuild('fence').result, 'max-fences');
+  assert.equal(state.structures.filter((s) => s.kind === 'fence').length, 6);
+  // One fence post on the wolf's path: the wolf slides around its circle.
+  const post = world.stagePlace('fence', C, C);
+  const wolf = world.spawnWolf('wolf', C - 260, C, { mode: 'chase', wave: true });
+  state.player.x = C + 260;
+  state.player.y = C;
+  let minD = Infinity;
+  for (let i = 0; i < 240; i += 1) {
+    world.step(STEP, IDLE, false);
+    minD = Math.min(minD, Math.hypot(wolf.x - post.x, wolf.y - post.y));
+    if (wolf.x > C + 100) break;
+  }
+  assert.ok(minD >= 110, `the wolf should keep ~120px from the post, closest was ${Math.round(minD)}`);
+  // The Grey Alpha ignores the fence entirely.
+  const alpha = world.spawnWolf('alpha', C - 260, C, { mode: 'chase', wave: true });
+  state.player.x = C + 420;
+  state.player.y = C;
+  let alphaMinD = Infinity;
+  for (let i = 0; i < 180; i += 1) {
+    world.step(STEP, IDLE, false);
+    alphaMinD = Math.min(alphaMinD, Math.hypot(alpha.x - post.x, alpha.y - post.y));
+    if (alpha.x > C - 100) break;
+  }
+  assert.ok(alphaMinD < 120, `the Alpha should cross the fence line, closest was ${Math.round(alphaMinD)}`);
+});

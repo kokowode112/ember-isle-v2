@@ -21,7 +21,7 @@
 // nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal'|'seashell'|'shorecrab',x,y,
 // alive,active,regrowT,variant,species,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
-// [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
+// [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap'|'rtrap'|'fence'|'watchtower'|'farm',x,y,lit,berries,t}], wolves
 // [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat'|'crab'|'mimic'|'warden',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
 // 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded'|'shell'|'disguise'|'reveal'|'dormant'|'sweep'|'fireline'|'return',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
@@ -48,6 +48,7 @@
 // ---------------------------------------------------------------------------
 import {
   ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, FISHING, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  // (BUILD carries the Batch C caps: rtrapMax, fenceMax, watchtower*, farm*)
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, SPAWN, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -924,7 +925,8 @@ export function createWorld(seed) {
     if (wolf.kind === 'alpha') return { x: nx, y: ny };
     const ring = fireRing();
     const found = nearestLitFire(wolf.x, wolf.y);
-    if (!found) return { x: nx, y: ny };
+    // No fire nearby: the fences still hold (the Alpha skips both).
+    if (!found) return fenceKeepAway(nx, ny);
     const { fire } = found;
     const dNow = dist(wolf.x, wolf.y, fire.x, fire.y);
     if (dNow < ring) {
@@ -932,25 +934,45 @@ export function createWorld(seed) {
       return away;
     }
     const dNext = dist(nx, ny, fire.x, fire.y);
-    if (dNext >= ring) return { x: nx, y: ny };
+    if (dNext >= ring) return fenceKeepAway(nx, ny);
     const dx = nx - fire.x;
     const dy = ny - fire.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { x: fire.x + (dx / len) * ring, y: fire.y + (dy / len) * ring };
+    return fenceKeepAway(fire.x + (dx / len) * ring, fire.y + (dy / len) * ring);
+  }
+
+  /** Fences (Batch C): a wolf never steps within 120 px of a fence post —
+   *  its step slides along the post's circle, exactly like the fire ring.
+   *  The Grey Alpha ignores fences, as it ignores fire. */
+  function fenceKeepAway(nx, ny) {
+    for (const s of state.structures) {
+      if (s.kind !== 'fence') continue;
+      const dNext = dist(nx, ny, s.x, s.y);
+      if (dNext >= BUILD.fenceKeepAway) continue;
+      const dx = nx - s.x;
+      const dy = ny - s.y;
+      const len = Math.sqrt(dx * dx + dy * dy) || 1;
+      nx = s.x + (dx / len) * BUILD.fenceKeepAway;
+      ny = s.y + (dy / len) * BUILD.fenceKeepAway;
+    }
+    return { x: nx, y: ny };
   }
 
   /** A spike trap springs on the first monster to step on it. Returns true
-   *  when a trap sprang (the monster may have died from it). */
+   *  when a trap sprang (the monster may have died from it). A reinforced
+   *  trap (Batch C) is the same trip, twice the bite — 60 damage. */
   function checkTrap(wolf) {
     for (let i = state.structures.length - 1; i >= 0; i -= 1) {
       const s = state.structures[i];
-      if (s.kind !== 'trap') continue;
-      if (dist(wolf.x, wolf.y, s.x, s.y) < WOLF.trapTrigger) {
+      if (s.kind !== 'trap' && s.kind !== 'rtrap') continue;
+      const trigger = s.kind === 'rtrap' ? BUILD.rtrapTrigger : WOLF.trapTrigger;
+      if (dist(wolf.x, wolf.y, s.x, s.y) < trigger) {
         state.structures.splice(i, 1);
-        wolf.hp -= WOLF.trapDamage;
+        const dmg = s.kind === 'rtrap' ? BUILD.rtrapDamage : WOLF.trapDamage;
+        wolf.hp -= dmg;
         wolf.hitFlash = 1;
         maybeShell(wolf); // a trap can drive a crab into its shell too
-        pushToast('A spike trap springs!', 'info');
+        pushToast(s.kind === 'rtrap' ? 'A reinforced trap springs! 60 damage.' : 'A spike trap springs!', 'info');
         if (wolf.hp <= 0) killWolf(wolf);
         return true;
       }
@@ -2075,12 +2097,20 @@ export function createWorld(seed) {
       const d = dist(wx, wy, node.x, node.y);
       if (d < bestD) { bestD = d; target = node; targetKind = 'node'; }
     }
+    for (const st of state.structures) {
+      if (st.kind !== 'farm') continue;
+      const d = dist(wx, wy, st.x, st.y);
+      if (d < bestD) { bestD = d; target = st; targetKind = 'farm'; }
+    }
     if (!target) return { result: 'nothing', events: 0 };
     const out = targetKind === 'wolf' ? tryAttackAt(wx, wy)
       : targetKind === 'stone'
         ? (dist(state.player.x, state.player.y, target.x, target.y) > PLAYER.interactRange
           ? { result: 'too-far', events: 0 } : readStone(target))
-        : tryGatherAt(wx, wy);
+        : targetKind === 'farm'
+          ? (dist(state.player.x, state.player.y, target.x, target.y) > PLAYER.interactRange
+            ? { result: 'too-far', events: 0 } : harvestFarm(target))
+          : tryGatherAt(wx, wy);
     if (out.result === 'too-far') state.tooFar = { x: target.x, y: target.y, t: 0 };
     return out;
   }
@@ -2093,6 +2123,12 @@ export function createWorld(seed) {
     if (kind === 'trap' && state.structures.filter((s) => s.kind === 'trap').length >= BUILD.trapMax) {
       return { result: 'max-traps', events: 0 };
     }
+    if (kind === 'rtrap' && state.structures.filter((s) => s.kind === 'rtrap').length >= BUILD.rtrapMax) {
+      return { result: 'max-rtraps', events: 0 };
+    }
+    if (kind === 'fence' && state.structures.filter((s) => s.kind === 'fence').length >= BUILD.fenceMax) {
+      return { result: 'max-fences', events: 0 };
+    }
     if (!canAfford(cost)) return { result: 'need-resources', events: 0 };
     pay(cost);
     const structure = {
@@ -2101,6 +2137,8 @@ export function createWorld(seed) {
       y: clamp(state.player.y + Math.sin(state.player.facing) * BUILD.placeOffset, 60, ISLAND.size - 60),
       lit: kind === 'campfire' || kind === 'signal',
     };
+    // A new farm starts empty and grows its first crop over a minute.
+    if (kind === 'farm') { structure.berries = 0; structure.t = 0; }
     state.structures.push(structure);
     let events = 0;
     if (kind === 'campfire') {
@@ -2120,6 +2158,14 @@ export function createWorld(seed) {
       pushToast('Shelter built — rest near it to recover health.', 'info');
     } else if (kind === 'trap') {
       pushToast('Spike trap set.', 'info');
+    } else if (kind === 'rtrap') {
+      pushToast('Reinforced trap set — 60 damage when it springs.', 'info');
+    } else if (kind === 'fence') {
+      pushToast('Fence raised — wolves keep their distance.', 'info');
+    } else if (kind === 'watchtower') {
+      pushToast('Watchtower raised — stand by it to scout the island.', 'info');
+    } else if (kind === 'farm') {
+      pushToast('Farm planted — berries regrow every 60 s. Click it to harvest.', 'info');
     }
     return { result: 'built', events };
   }
@@ -2435,6 +2481,47 @@ export function createWorld(seed) {
     }
     pushToast('A wolf takes the berries — and stays to fight beside you.', 'goal');
     return { result: 'befriended', events };
+  }
+
+  // -- Batch C buildings --
+  /** The watchtower the keeper stands by (within 200 px), or null —
+   *  a tower only scouts while manned. */
+  function activeWatchtower() {
+    for (const s of state.structures) {
+      if (s.kind === 'watchtower' && dist(state.player.x, state.player.y, s.x, s.y) <= BUILD.watchtowerNear) return s;
+    }
+    return null;
+  }
+
+  /** Mark every fog cell within `radius` of (x, y) explored — the
+   *  watchtower's reveal, in the same cell grid step() marks by walking. */
+  function markExploredAround(x, y, radius) {
+    const origin = ISLAND.centre - ISLAND.edge;
+    const cell = state.mapCell;
+    const gx0 = Math.floor((x - radius - origin) / cell);
+    const gx1 = Math.floor((x + radius - origin) / cell);
+    const gy0 = Math.floor((y - radius - origin) / cell);
+    const gy1 = Math.floor((y + radius - origin) / cell);
+    for (let gy = gy0; gy <= gy1; gy += 1) {
+      for (let gx = gx0; gx <= gx1; gx += 1) {
+        const cx = origin + gx * cell + cell / 2;
+        const cy = origin + gy * cell + cell / 2;
+        if (dist(cx, cy, x, y) <= radius) state.explored.add(`${gx},${gy}`);
+      }
+    }
+  }
+
+  /** Harvest the nearest ripe farm within reach: its berries go in the
+   *  pack. Called from clickAt — farms are clicked, like nodes. */
+  function harvestFarm(farm) {
+    const berries = farm.berries || 0;
+    if (berries <= 0) return { result: 'not-ripe', events: 0 };
+    farm.berries = 0;
+    farm.t = 0;
+    state.inventory.berries += berries;
+    addScore(3, farm.x, farm.y - 30);
+    pushToast(`Harvested ${berries} berries from the farm.`, 'info');
+    return { result: 'harvested', events: 0 };
   }
 
   // -- fishing (Batch F) --
@@ -2804,6 +2891,23 @@ export function createWorld(seed) {
         pushToast('Something stirs in the deepest Deep Isle…', 'warn');
       }
 
+      // -- Batch C buildings: farms regrow, and a manned watchtower
+      // reveals the fog around it.
+      for (const s of state.structures) {
+        if (s.kind === 'farm') {
+          s.t = (s.t || 0) + dt;
+          if (s.t >= BUILD.farmRegrow) {
+            s.t = 0;
+            if ((s.berries || 0) < BUILD.farmMax) {
+              s.berries = BUILD.farmMax;
+              pushToast('The farm crop is ripe — click it to harvest.', 'info');
+            }
+          }
+        }
+      }
+      const tower = activeWatchtower();
+      if (tower) markExploredAround(tower.x, tower.y, BUILD.watchtowerReveal);
+
       // -- Fishing: the bite timer runs down, then the 1.2 s window —
       // miss it and the fish is gone.
       if (state.fishing) {
@@ -2927,6 +3031,7 @@ export function createWorld(seed) {
 
   function stagePlace(kind, x, y) {
     const structure = { kind, x, y, lit: kind === 'campfire' || kind === 'signal' };
+    if (kind === 'farm') { structure.berries = 0; structure.t = 0; }
     state.structures.push(structure);
     if (kind === 'signal') {
       state.signalBuilt = true;
@@ -2951,7 +3056,7 @@ export function createWorld(seed) {
 
   return {
     state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
-    buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, castOrReel, toast: pushToast, toggleUi,
+    buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, castOrReel, activeWatchtower, toast: pushToast, toggleUi,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,
   };

@@ -349,6 +349,15 @@ function stageDay(world, state) {
   const py = state.player.y;
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
   if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
+  // Batch C: the new buildings in frame — a watchtower behind the keeper,
+  // a ripe farm and a reinforced trap beside the fire, a fence run below.
+  placeStructure(world, state, 'watchtower', px - 140, py - 160);
+  placeStructure(world, state, 'farm', px + 260, py + 130);
+  const farm = state.structures.find((st) => st.kind === 'farm');
+  if (farm) farm.berries = 3; // a ripe crop in frame
+  placeStructure(world, state, 'rtrap', px + 220, py - 60);
+  placeStructure(world, state, 'fence', px + 60, py + 220);
+  placeStructure(world, state, 'fence', px + 130, py + 230);
   // Mid-chop at a shore-side tree: the nearest tree may sit inland, so pull
   // it to the keeper instead of dragging the keeper off the shore.
   const tree = nearestNode(state, 'tree');
