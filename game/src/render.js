@@ -34,6 +34,30 @@ const M = Math;
 const PIXEL_FONT = '"Courier New", ui-monospace, monospace';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Blend two hex colours (Batch T): t is quantised to 0.1 steps and the
+ *  result cached, so the ground loop can lerp hundreds of tiles a frame
+ *  without re-parsing hex every time. */
+const _lerpCache = new Map();
+function lerpColor(a, b, t) {
+  const tq = Math.round(clamp01(t) * 10) / 10;
+  const key = `${a}|${b}|${tq}`;
+  const hit = _lerpCache.get(key);
+  if (hit) return hit;
+  const pa = [1, 3, 5].map((i) => Number.parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => Number.parseInt(b.slice(i, i + 2), 16));
+  const out = `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * tq)).join(',')})`;
+  if (_lerpCache.size > 400) _lerpCache.clear();
+  _lerpCache.set(key, out);
+  return out;
+}
+
+/** Smoothstep for transition bands: eases the gradient so the middle of
+ *  the band blends fastest and the edges feather out. */
+const smooth = (t) => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+};
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -423,14 +447,45 @@ export function createRenderer(canvas) {
         // into the grass instead of cutting it.
         const westDist = M.abs(M.abs(M.atan2(dy, dx)) - M.PI);
         const beachEdge = island.radius - 240 + hash2(tx, ty, seed + 7) * 120;
-        const beach = !shore && dist > beachEdge && westDist < 1.0;
+        // --- Smooth transitions (Batch T): no hard cut lines anywhere.
+        // The tile base is one gradient, built in layers:
+        //  (a) zone rings: within 48 px of a ring boundary the base
+        //      lerps toward the neighbouring zone (Meadow<->Wildwood,
+        //      Wildwood<->Deep), smoothstepped so the edges feather;
+        //  (b) the beach: a 64 px gradient across the wavy sand edge
+        //      (grass -> sand), not a binary flip;
+        //  (c) the coast fringe: every shore, not just the west beach,
+        //      gets a sandy fringe fading in over the last 48 px;
+        //  (d) wet sand: the rim darkens toward the waterline.
+        let base = pal.base;
+        let decorZone = zone;
+        const band = 48;
+        const ringBlend = (ringR, inner, outer) => {
+          if (M.abs(dist - ringR) >= band) return;
+          const t = smooth((dist - (ringR - band)) / (2 * band));
+          base = lerpColor(ZONE[inner].base, ZONE[outer].base, t);
+          if (hash2(tx, ty, seed + 41) < t) decorZone = outer;
+        };
+        ringBlend(island.meadowR, 'meadow', 'wildwood');
+        ringBlend(island.wildwoodR, 'wildwood', 'deep');
+        const beachT = !shore && westDist < 1.0 ? clamp01((dist - beachEdge + 32) / 64) : 0;
+        const beach = beachT > 0.5;
+        if (beachT > 0) base = lerpColor(base, SEA.sand, beachT);
+        if (!shore && beachT < 1) {
+          const fringeT = clamp01((dist - (island.radius - TILE * 0.9 - 48)) / 48);
+          if (fringeT > 0) base = lerpColor(base, SEA.sand, fringeT * 0.7);
+        }
+        if (shore) {
+          const wetT = clamp01((dist - (island.radius - 48)) / 48);
+          base = lerpColor(SEA.sand, '#a68f60', wetT);
+        }
         // One base tone per zone; faint washes only, no grid. Slightly
         // oversized so antialiased edges overlap: no dark seams.
         diamondPath(s.x, s.y, TILE + 1, TILE / 2 + 0.5);
-        fill(shore || beach ? SEA.sand : pal.base);
+        fill(base);
         ctx.fill();
         if (beach) {
-          ctx.globalAlpha = 0.06;
+          ctx.globalAlpha = 0.06 * beachT;
           fill('#b8a06a');
           ctx.fill();
           ctx.globalAlpha = 1;
@@ -445,7 +500,7 @@ export function createRenderer(canvas) {
           ctx.fill();
           ctx.globalAlpha = 1;
         }
-        drawTileDecor(s.x, s.y, tx, ty, zone, seed, shore || beach);
+        drawTileDecor(s.x, s.y, tx, ty, decorZone, seed, shore || beach);
       }
     }
     fill('rgba(220, 235, 245, 0.35)');

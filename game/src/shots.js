@@ -287,6 +287,7 @@ export function stageShot(name, world) {
   else if (name === 'night') scene = stageNight(world, state);
   else if (name === 'end') scene = stageEnd(world, state);
   else if (name === 'fish') scene = stageFish(world, state);
+  else if (name === 'blend') scene = stageBlend(world, state);
   else scene = stageStart(world, state);
   // Zone label follows the staged spot — the real zone test, so the
   // beach stages as Meadow, not Deep Isle (radius alone would lie).
@@ -558,6 +559,37 @@ function stageFish(world, state) {
   state.nightsSurvived = 1;
   state.friends = 0;
   state.woodGathered = 18;
+  return { screen: SCREEN_PLAY, best: 180 };
+}
+
+function stageBlend(world, state) {
+  // Verification-only (Batch T): stand on the northern rings, midway
+  // between the Meadow->Wildwood ring (r 740) and the Wildwood->Deep
+  // ring (r 1350), so both transition bands are in frame at once.
+  setTime(world, state, 40); // midday, flat light for the colours
+  state.elapsed = 600;
+  state.day = 1;
+  setMeters(state, { health: 100, hunger: 80, stamina: 90, sanity: 95, ember: 70 });
+  state.score = 150;
+  state.wolves = [];
+  state.particles = [];
+  state.floaters = [];
+  state.player.x = ISLAND.cx;
+  state.player.y = ISLAND.cy - 1040;
+  state.player.facing = 1;
+  state.toasts = [];
+  state.banner = null;
+  state.dawnSummary = null;
+  state.outcome = null;
+  state.outcomeReason = '';
+  state.newBest = false;
+  state.stonesRead = 2;
+  if (state.stones[0]) state.stones[0].read = true;
+  if (state.stones[1]) state.stones[1].read = true;
+  state.eventsSeen = 2;
+  state.nightsSurvived = 1;
+  state.friends = 0;
+  state.woodGathered = 20;
   return { screen: SCREEN_PLAY, best: 180 };
 }
 
