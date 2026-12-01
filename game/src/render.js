@@ -1387,8 +1387,13 @@ export function createRenderer(canvas) {
     fill('#14141e');
     const f1 = moving ? stepPhase * 3 : 0;
     const f2 = moving ? -stepPhase * 3 : 0;
-    rect(-6 + f1, -3, 5, 3);
-    rect(1 + f2, -3, 5, 3);
+    const lift1 = moving ? M.max(0, stepPhase) * 2 : 0;
+    const lift2 = moving ? M.max(0, -stepPhase) * 2 : 0;
+    rect(-6 + f1, -3 - lift1, 5, 3 + lift1);
+    rect(1 + f2, -3 - lift2, 5, 3 + lift2);
+    fill('#3a2c14'); // boot soles
+    rect(-6 + f1, -1, 5, 1);
+    rect(1 + f2, -1, 5, 1);
     // Cloak: hooded, mid-teal, warm trim, dark outline.
     fill(cloakDark);
     ctx.beginPath();
@@ -1420,6 +1425,23 @@ export function createRenderer(canvas) {
     fill('#c8a24a');
     rect(-7, -11, 14, 2);
     rect(-1, -12, 3, 4);
+    fill('#7a5230'); // belt pouch
+    rect(3, -10, 4, 4);
+    fill(cloakLight); // shoulder pauldron
+    rect(-9, -27, 5, 3);
+    // Arms: the left arm reaches down to the lantern handle, the right
+    // arm swings with the walk and rises with the hatchet when chopping.
+    const armSwing = moving ? stepPhase * 2 : 0;
+    fill(cloakMid);
+    rect(-12, -24, 4, 6);
+    fill(cloakDark);
+    rect(-13, -20, 4, 4);
+    fill('#d8b88a'); // left hand on the lantern
+    rect(-13, -17, 4, 3);
+    fill(cloakMid);
+    rect(8, -24 + (chop > 0 ? -6 : armSwing * 0.5), 4, 8);
+    fill('#d8b88a'); // right hand, gripping the hatchet when chopping
+    rect(8, -17 + (chop > 0 ? -6 : armSwing * 0.5), 4, 3);
     // Hood + face shadow + glowing eyes, front-facing idle.
     fill(cloakDark);
     ctx.beginPath();
@@ -1436,6 +1458,11 @@ export function createRenderer(canvas) {
     fill('#f2e3a0');
     rect(-3, -32, 2, 2);
     rect(2, -32, 2, 2);
+    fill('#d8b88a'); // chin + cheek under the hood shadow
+    rect(-3, -26, 6, 2);
+    fill(cloakDark); // hair tuft at the hood edge
+    rect(-4, -37, 3, 3);
+    rect(2, -38, 3, 3);
     // Lantern: a glowing object with a halo (swings as you walk).
     const swing = chop > 0 ? -chop * 14 : M.sin(clock * 2) * 1 + stepPhase * 1.5;
     fill('rgba(255, 179, 71, 0.25)');
@@ -1513,16 +1540,20 @@ export function createRenderer(canvas) {
     ctx.fill();
     fill(furLight);
     rect(-28, -29 - trot * 0.5, 4, 4);
-    fill(outline);
-    rect(-11, -9, 5, 9 + (trot > 0 ? trot : 0));
-    rect(-5, -9, 5, 9 - (trot > 0 ? trot : 0));
-    rect(4, -9, 5, 9 - (trot > 0 ? trot : 0));
-    rect(9, -9, 5, 9 + (trot > 0 ? trot : 0));
-    fill(furDark);
-    rect(-10, -8, 3, 8 + (trot > 0 ? trot : 0));
-    rect(-4, -8, 3, 8 - (trot > 0 ? trot : 0));
-    rect(5, -8, 3, 8 - (trot > 0 ? trot : 0));
-    rect(10, -8, 3, 8 + (trot > 0 ? trot : 0));
+    {
+      const leg = (lx, ph) => {
+        const ext = ph > 0 ? ph : 0;
+        const lift = ph < 0 ? -ph : 0;
+        fill(outline);
+        rect(lx, -9 - lift, 5, 9 + ext);
+        fill(furDark);
+        rect(lx + 1, -8 - lift, 3, 8 + ext);
+        fill('#2c2f38'); // paw
+        rect(lx, ext - lift - 2, 5, 2);
+      };
+      leg(-11, trot); leg(9, trot); // front-left + rear-right
+      leg(-5, -trot); leg(4, -trot); // the other diagonal
+    }
     // Longer body, raised neck, head held high.
     fill(outline);
     ctx.beginPath();
@@ -1536,6 +1567,49 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.ellipse(1, -16, 11, 4, 0, 0, M.PI * 2);
     ctx.fill();
+    fill(furLight); // pale belly patch
+    ctx.beginPath();
+    ctx.ellipse(-2, -8, 10, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    // Fur texture: a jagged ridge of guard hairs along the spine.
+    fill(outline);
+    for (const rx of [-14, -6, 2]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -20);
+      ctx.lineTo(rx + 2, -25);
+      ctx.lineTo(rx + 4, -20);
+      ctx.closePath();
+      ctx.fill();
+    }
+    fill(furLight);
+    for (const rx of [-14, -6, 2]) {
+      ctx.beginPath();
+      ctx.moveTo(rx + 1, -20);
+      ctx.lineTo(rx + 2, -23);
+      ctx.lineTo(rx + 3, -20);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (alpha) {
+      // Alpha mane: a taller violet-grey ridge over neck and shoulders.
+      fill('#54455e');
+      for (const rx of [-12, -4, 4, 10]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -21);
+        ctx.lineTo(rx + 2, -28);
+        ctx.lineTo(rx + 4, -21);
+        ctx.closePath();
+        ctx.fill();
+      }
+      fill(outline); // heavier shoulders
+      ctx.beginPath();
+      ctx.ellipse(10, -15, 8, 7, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill(fur);
+      ctx.beginPath();
+      ctx.ellipse(10, -15, 6, 5, 0, 0, M.PI * 2);
+      ctx.fill();
+    }
     fill(fur);
     ctx.beginPath();
     ctx.moveTo(6, -20);
@@ -1584,6 +1658,32 @@ export function createRenderer(canvas) {
     ctx.lineTo(20, -19);
     ctx.closePath();
     ctx.fill();
+    // Chest ruff: jagged pale fur under the neck.
+    fill(furLight);
+    for (const rx of [8, 12, 16]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -12);
+      ctx.lineTo(rx + 2, -6);
+      ctx.lineTo(rx + 4, -12);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Attack pose: while chasing, the jaw hangs open, teeth bared.
+    if (wstate === 'chase') {
+      fill(outline);
+      rect(20, -19, 9, 3);
+      fill('#f2f0e4');
+      rect(22, -22, 2, 2);
+      rect(26, -22, 2, 2);
+      rect(23, -18, 2, 2);
+      fill(furDark); // ears flattened back
+      ctx.beginPath();
+      ctx.moveTo(10, -30);
+      ctx.lineTo(5, -34);
+      ctx.lineTo(13, -31);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Eyes: 3 px, wide glow halo at night; Alpha eyes burn red.
     const eyesGlow = dark > 0.35 || wstate === 'stare';
     fill(alpha ? '#ff4d3d' : eyesGlow ? '#ffb347' : '#14141e');
@@ -1644,6 +1744,7 @@ export function createRenderer(canvas) {
     const wstate = wolf.mode || wolf.state || 'wander';
     const moving = wstate === 'charge' || wstate === 'wander';
     const trot = moving ? M.sin(clock * (wstate === 'charge' ? 22 : 9) + sx * 0.1) * 4 : 0;
+    const headDrop = (wstate === 'charge' || wstate === 'windup') ? 3 : 0; // head lowered, about to gore
     groundShadow(sx, sy, 19);
     ctx.save();
     ctx.translate(sx, sy - (moving ? M.abs(trot) * 0.4 : 0));
@@ -1679,21 +1780,23 @@ export function createRenderer(canvas) {
     rect(-4, -8, 3, 8 - (trot > 0 ? trot : 0));
     rect(6, -8, 3, 8 - (trot > 0 ? trot : 0));
     rect(12, -8, 3, 8 + (trot > 0 ? trot : 0));
-    // Tail tuft.
+    fill(outline); // split hooves: dark caps at each leg's foot
+    {
+      const e = trot > 0 ? trot : 0;
+      rect(-13, -2 + e, 5, 2);
+      rect(11, -2 + e, 5, 2);
+      rect(-5, -2 - e, 5, 2);
+      rect(5, -2 - e, 5, 2);
+    }
+    // Tail: curled tight against the rump, not a straight tuft.
     fill(outline);
-    ctx.beginPath();
-    ctx.moveTo(-17, -16);
-    ctx.lineTo(-25, -24);
-    ctx.lineTo(-19, -8);
-    ctx.closePath();
-    ctx.fill();
+    rect(-22, -20, 3, 3);
+    rect(-25, -22, 3, 3);
+    rect(-24, -25, 3, 3);
+    rect(-21, -26, 3, 3);
     fill(fur);
-    ctx.beginPath();
-    ctx.moveTo(-18, -15);
-    ctx.lineTo(-23, -21);
-    ctx.lineTo(-20, -11);
-    ctx.closePath();
-    ctx.fill();
+    rect(-21, -20, 2, 2);
+    rect(-24, -22, 2, 2);
     // Body: broad ellipse, darker belly, lighter back.
     fill(outline);
     ctx.beginPath();
@@ -1711,6 +1814,16 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.ellipse(2, -8, 12, 3, 0, 0, M.PI * 2);
     ctx.fill();
+    // Bristle ridge: jagged dark guard hairs between the spikes.
+    fill('#2c1a0c');
+    for (const bx of [-16, -8, 0, 8, 14]) {
+      ctx.beginPath();
+      ctx.moveTo(bx, -19);
+      ctx.lineTo(bx + 2, -24);
+      ctx.lineTo(bx + 4, -19);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Back spikes: two visible rows of grey-white points.
     fill(outline);
     for (const sxp of [-12, -2, 8]) {
@@ -1740,6 +1853,8 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     // Head: low, heavy snout, bristled brow, 2 px white tusks.
+    ctx.save();
+    ctx.translate(0, headDrop);
     fill(outline);
     ctx.beginPath();
     ctx.arc(19, -17, 9, 0, M.PI * 2);
@@ -1770,6 +1885,10 @@ export function createRenderer(canvas) {
     ctx.fill();
     fill(dark > 0.35 ? '#ffb347' : '#14141e');
     rect(20, -20, 3, 3);
+    fill('#2c1a0c'); // second nostril
+    rect(26, -18, 2, 2);
+    fill(outline); // angry brow over the eye
+    rect(18, -23, 6, 2);
     ctx.restore();
     if (wstate === 'stun') {
       fill('#f2c94c');
@@ -1824,6 +1943,9 @@ export function createRenderer(canvas) {
     fill('#f2c94c');
     rect(-7, wy, 2, 2);
     rect(5, wy, 2, 2);
+    fill('#5a2a08'); // wing veins
+    rect(-7, wy, 1, 4);
+    rect(4, wy, 1, 4);
     // Lower wings, smaller, opposite phase.
     const ly = -2 + flap * 2;
     fill('#c96a1e');
@@ -2716,6 +2838,12 @@ export function createRenderer(canvas) {
     rect(-12, -52, 2, 10);
     rect(8, -48, 2, 12);
     rect(-2, -30, 2, 8);
+    if (enraged) {
+      ctx.globalAlpha = 0.3 + M.sin(clock * 8) * 0.1;
+      fill('#b678e0'); // violet hem glow
+      rect(-20, -6, 40, 3);
+      ctx.globalAlpha = 1;
+    }
     // Legs: two bone shins below the cloak hem, still as a statue.
     fill(outline);
     rect(-9, -4, 5, 6);
@@ -2784,6 +2912,37 @@ export function createRenderer(canvas) {
     rect(-5, -68, 3, 3);
     rect(2, -68, 3, 3);
     rect(-1, -61, 2, 2);
+    // Crown: two curved bone horns rising from the skull.
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(-6, -72);
+    ctx.lineTo(-12, -84);
+    ctx.lineTo(-8, -84);
+    ctx.lineTo(-3, -73);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -72);
+    ctx.lineTo(12, -84);
+    ctx.lineTo(8, -84);
+    ctx.lineTo(3, -73);
+    ctx.closePath();
+    ctx.fill();
+    fill(bone);
+    ctx.beginPath();
+    ctx.moveTo(-5, -72);
+    ctx.lineTo(-10, -82);
+    ctx.lineTo(-8, -82);
+    ctx.lineTo(-4, -72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(5, -72);
+    ctx.lineTo(10, -82);
+    ctx.lineTo(8, -82);
+    ctx.lineTo(4, -72);
+    ctx.closePath();
+    ctx.fill();
     // Eyes: violet embers in the sockets — red when enraged.
     const eyeGlow = enraged ? '#ff4d3d' : '#b678e0';
     fill(eyeGlow);
@@ -2800,6 +2959,13 @@ export function createRenderer(canvas) {
     rect(-4, -59, 2, 2);
     rect(-1, -59, 2, 2);
     rect(2, -59, 2, 2);
+    // Right arm: bone, reaching down to the sword hilt.
+    fill(outline);
+    rect(14, -52, 4, 12);
+    fill(bone);
+    rect(15, -52, 2, 11);
+    fill(bone);
+    rect(13, -42, 4, 3);
     // Broken sword: held low in the right hand, grey blade snapped
     // jagged halfway, a violet glint along the break.
     const raise = wstate === 'sweep' ? -14 : 0;

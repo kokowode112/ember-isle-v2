@@ -288,6 +288,7 @@ export function stageShot(name, world) {
   else if (name === 'end') scene = stageEnd(world, state);
   else if (name === 'fish') scene = stageFish(world, state);
   else if (name === 'blend') scene = stageBlend(world, state);
+  else if (name === 'creatures') scene = stageCreatures(world, state);
   else scene = stageStart(world, state);
   // Zone label follows the staged spot — the real zone test, so the
   // beach stages as Meadow, not Deep Isle (radius alone would lie).
@@ -590,6 +591,49 @@ function stageBlend(world, state) {
   state.nightsSurvived = 1;
   state.friends = 0;
   state.woodGathered = 20;
+  return { screen: SCREEN_PLAY, best: 180 };
+}
+
+function stageCreatures(world, state) {
+  // Verification-only (Batch M): the keeper in a meadow clearing with
+  // one of each headline creature in a tight row, at full zoom, so the
+  // redrawn models read clearly: a chasing wolf (open jaw), a boar in
+  // windup (head lowered), the Grey Alpha, and an enraged Warden.
+  setTime(world, state, 40); // midday, flat light for the models
+  state.elapsed = 420;
+  state.day = 1;
+  setMeters(state, { health: 100, hunger: 80, stamina: 90, sanity: 95, ember: 70 });
+  state.score = 150;
+  state.particles = [];
+  state.floaters = [];
+  state.structures = [];
+  state.toasts = [];
+  state.banner = null;
+  state.dawnSummary = null;
+  state.outcome = null;
+  state.outcomeReason = '';
+  state.newBest = false;
+  state.stonesRead = 2;
+  state.eventsSeen = 2;
+  state.nightsSurvived = 1;
+  state.friends = 0;
+  state.woodGathered = 20;
+  // Staged on the west beach (the known-good framing spot): the player
+  // stays at the spawn the cover shots use, creatures in a row around them.
+  const px = ISLAND.cx - 1400;
+  const py = ISLAND.cy;
+  state.player.x = px;
+  state.player.y = py;
+  state.player.facing = 1;
+  // Idle, not walking: the live loop runs while the shot is captured, so
+  // moving=true would walk the keeper (and the camera) out of frame.
+  state.player.moving = false;
+  state.wolves = [
+    { id: 1, kind: 'wolf', x: px + 200, y: py - 60, hp: 60, maxHp: 60, mode: 'chase', state: 'chase', facing: Math.PI, hitFlash: 0, stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true, wanderX: px + 200, wanderY: py - 60, wanderT: 0 },
+    { id: 2, kind: 'boar', x: px - 220, y: py - 40, hp: 80, maxHp: 80, mode: 'windup', state: 'windup', facing: 0, hitFlash: 0, stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true, wanderX: px - 220, wanderY: py - 40, wanderT: 0 },
+    { id: 3, kind: 'alpha', x: px + 380, y: py + 40, hp: 300, maxHp: 300, mode: 'stare', state: 'stare', facing: Math.PI, hitFlash: 0, stareT: 8, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true, wanderX: px + 380, wanderY: py + 40, wanderT: 0 },
+    { id: 4, kind: 'warden', x: px - 400, y: py + 60, hp: 1200, maxHp: 1200, mode: 'chase', state: 'chase', facing: 0, hitFlash: 0, stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true, wanderX: px - 400, wanderY: py + 60, wanderT: 0, enraged: true },
+  ];
   return { screen: SCREEN_PLAY, best: 180 };
 }
 
