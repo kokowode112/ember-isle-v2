@@ -420,27 +420,59 @@ test('Deep Isle pays +1 on every gather; the Wildwood pays no bonus', () => {
   assert.equal(state.inventory.wood - wildBefore, 1, 'Wildwood pays no bonus');
 });
 
-test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores firelight', () => {
+test('wolf waves escalate: night 2 brings the Grey Alpha at a random time and place, and the Alpha ignores firelight', () => {
   const world = createWorld(16);
   const { state } = world;
+  state.nextEventAt = 1e9; // no island events mid-test
 
-  // Night 2 at dusk: 4 wolves + the Grey Alpha.
+  // Night 2 at dusk: the wave is 4 wolves only — the Grey Alpha no
+  // longer rides in with it. It arrives later in the night, at a
+  // random time and place, with a 2 s warning first.
   state.day = 2;
   world.stageSetTime(79);
   stepSeconds(world, 2);
-  assert.equal(state.wolves.length, 5);
-  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 1);
-  const alpha = state.wolves.find((w) => w.kind === 'alpha');
-  assert.equal(alpha.hp, 420);
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 4);
+  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 0);
   assert.ok(state.banner && state.banner.text.includes('Night 2'));
+  assert.ok(state.banner.text.startsWith('Night 2 — 4 wolves'),
+    `night-2 banner counts wave wolves only, got ${state.banner.text}`);
+  // Step the rest of the night in chunks (topping health up so the wave
+  // cannot kill the keeper before the Alpha arrives): exactly one Alpha
+  // arrives, 420 HP, well away from the keeper and the spawn point.
+  let alpha = null;
+  for (let i = 0; i < 16 && !alpha; i += 1) {
+    state.meters.health = 100;
+    state.meters.sanity = 100;
+    state.player.invulnT = 1e9; // wait out the random arrival unkillable
+    stepSeconds(world, 5);
+    alpha = state.wolves.find((w) => w.kind === 'alpha');
+  }
+  assert.ok(alpha, 'the Alpha should arrive during night 2');
+  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 1);
+  assert.equal(alpha.hp, 420);
+  const dKeeper = Math.hypot(alpha.x - state.player.x, alpha.y - state.player.y);
+  assert.ok(dKeeper >= 300, `Alpha should arrive away from the keeper, got ${dKeeper}`);
+  const dSpawn = Math.hypot(alpha.x - SPAWN.x, alpha.y - SPAWN.y);
+  assert.ok(dSpawn >= 350, `Alpha should arrive away from the spawn point, got ${dSpawn}`);
 
-  // Night 3: 5 wolves + the Alpha.
+  // Night 3: 5 wolves in the wave + one Alpha later in the night.
   world.reset();
   state.day = 3;
+  state.nextEventAt = 1e9;
   world.stageSetTime(79);
   stepSeconds(world, 2);
-  assert.equal(state.wolves.length, 6);
-  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 1);
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 5);
+  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 0);
+  alpha = null;
+  for (let i = 0; i < 16 && !alpha; i += 1) {
+    state.meters.health = 100;
+    state.meters.sanity = 100;
+    state.player.invulnT = 1e9; // wait out the random arrival unkillable
+    stepSeconds(world, 5);
+    alpha = state.wolves.find((w) => w.kind === 'alpha');
+  }
+  assert.ok(alpha, 'the Alpha should arrive during night 3');
+  assert.equal(alpha.hp, 420);
 
   // The Alpha hunts straight through firelight: it closes inside the 240 px
   // ring and bites the keeper standing at the fire.
@@ -453,6 +485,29 @@ test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores 
   stepSeconds(world, 2);
   assert.ok(dFire() < 200, `Alpha should enter the fire ring, now ${dFire()}`);
   assert.ok(state.meters.health < healthBefore, 'Alpha should have bitten the keeper');
+});
+
+test('boss warning: a roar + red marker fires 2 s before a boss arrives', () => {
+  const world = createWorld(16);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.day = 2;
+  world.stageSetTime(79);
+  stepSeconds(world, 2); // dusk: the Alpha is scheduled
+  assert.ok(state.alphaAt > 0, 'the Alpha should be scheduled at dusk');
+  // Step to just after the 2 s warning point, still before the arrival:
+  // the marker is up and the toast names the Alpha, but no Alpha yet.
+  const toArrival = state.alphaAt - state.elapsed;
+  stepSeconds(world, Math.max(0, toArrival - 1.5));
+  assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 0);
+  assert.ok(state.bossWarn, 'a red marker should show before the Alpha arrives');
+  assert.equal(state.bossWarn.kind, 'alpha');
+  assert.ok(state.toasts.some((t) => /Grey Alpha approaches/.test(t.text)),
+    'the warning toast should name the Grey Alpha');
+  // 2 s later the Alpha is here and the marker is gone.
+  stepSeconds(world, 2);
+  assert.ok(state.wolves.some((w) => w.kind === 'alpha'));
+  assert.equal(state.bossWarn, null);
 });
 
 test('sanity drains at night and restores at fire, from food and from stones', () => {
@@ -1851,16 +1906,19 @@ test('night-1 wave: wolves spawn 520-620px out at the screen edge, banner counts
     'night-1 wave should toast the strike-or-fire choice');
 
   // Banner count fix: night 2 with a lit campfire brings moths, but the
-  // headline counts wolves only (4 wolves + Alpha = 5), moths after it.
+  // headline counts wave wolves only (4 wolves; the Alpha arrives later,
+  // at a random time — staged in here with the wave), moths after it.
   const night2 = createWorld(202);
   night2.state.nextEventAt = 1e9;
   night2.stagePlace('campfire', night2.state.player.x, night2.state.player.y);
   night2.stageSpawnWave(2);
   const moths = night2.state.wolves.filter((w) => w.kind === 'moth').length;
   assert.ok(moths > 0, 'night-2 wave by a fire should bring moths');
-  assert.ok(night2.state.banner.text.startsWith('Night 2 — 5 wolves'),
-    `banner should count 5 wolves, got ${night2.state.banner.text}`);
-  assert.equal(night2.state.wolves.length, 5 + moths, 'total monsters = 5 wolves + moths');
+  assert.ok(night2.state.banner.text.startsWith('Night 2 — 4 wolves'),
+    `banner should count 4 wave wolves, got ${night2.state.banner.text}`);
+  assert.equal(night2.state.wolves.filter((w) => w.kind === 'alpha').length, 1,
+    'staging a night-2 wave brings its Alpha with it');
+  assert.equal(night2.state.wolves.length, 5 + moths, 'total monsters = 4 wolves + Alpha + moths');
   assert.equal(night2.state.banner.sub, 'The fire keeps them back. The Alpha does not care.');
 });
 
@@ -2380,7 +2438,7 @@ test('talent G3 Herbalist: needs Keen Eye first, then cooked meals pay +20%', ()
 
 // ---- Batch 5: Hollow Warden boss ----
 
-test('hollow warden: spawns dormant at its fixed Deep Isle point on night 3, wakes within 300px, never before night 3 or during the final wave', () => {
+test('hollow warden: arrives at a random Deep Isle point during night 3, wakes within 300px, never before night 3 or during the final wave', () => {
   const world = createWorld(220);
   const { state } = world;
   state.nextEventAt = 1e9;
@@ -2389,23 +2447,42 @@ test('hollow warden: spawns dormant at its fixed Deep Isle point on night 3, wak
   world.stageSetTime(120); // night
   stepSeconds(world, 5);
   assert.equal(state.wolves.filter((w) => w.kind === 'warden').length, 0, 'no Warden on night 2');
-  // Night 3: it appears, dormant, at its fixed point in the deepest Deep Isle.
+  // Night 3: it arrives at a random point in the Deep Isle ring, dormant,
+  // some time into the night — never at a fixed point, never at a fixed
+  // time. Start from dusk so the whole night is available. (If the
+  // night's Alpha arrives late, the Warden keeps its 30 s distance and
+  // may slip to night 4 instead — either night counts.)
   state.day = 3;
-  stepSeconds(world, 1);
-  const warden = state.wolves.find((w) => w.kind === 'warden');
-  assert.ok(warden, 'the Warden should spawn on night 3');
+  world.stageSetTime(94); // dusk
+  stepSeconds(world, 2); // into the night
+  let warden = null;
+  for (let i = 0; i < 30 && !warden; i += 1) {
+    state.meters.health = 100;
+    state.meters.sanity = 100;
+    state.player.invulnT = 1e9; // wait out the random arrival unkillable
+    stepSeconds(world, 5);
+    warden = state.wolves.find((w) => w.kind === 'warden');
+  }
+  assert.ok(warden, 'the Warden should arrive during night 3 or 4');
+  assert.ok(state.day <= 4, `Warden should arrive by night 4, got day ${state.day}`);
   assert.equal(warden.mode, 'dormant');
   assert.equal(warden.hp, 1200);
   assert.equal(warden.maxHp, 1200);
-  assert.equal(Math.round(warden.x), 2975);
-  assert.equal(Math.round(warden.y), 2578);
+  const dCentre = Math.hypot(warden.x - C, warden.y - C);
+  assert.ok(dCentre >= 1300 && dCentre <= 1600,
+    `Warden should arrive in the Deep Isle ring, got ${dCentre}`);
+  const dKeeper = Math.hypot(warden.x - state.player.x, warden.y - state.player.y);
+  assert.ok(dKeeper >= 300, `Warden should arrive away from the keeper, got ${dKeeper}`);
   // Far away it stays asleep.
   stepSeconds(world, 2);
   assert.equal(warden.mode, 'dormant');
   assert.equal(state.wardenActive, false);
-  // Walk within 300 px and the fight starts.
-  state.player.x = 2975 - 280;
-  state.player.y = 2578;
+  // Walk within 300 px and the fight starts. The Warden only wakes at
+  // night, and a 5 s step can carry the tail of the night into dawn —
+  // step back into the night first if that happened.
+  if (state.phase !== 'night') world.stageSetTime(120);
+  state.player.x = warden.x - 280;
+  state.player.y = warden.y;
   stepSeconds(world, 0.2);
   assert.equal(warden.mode, 'chase');
   assert.equal(state.wardenActive, true);

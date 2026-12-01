@@ -1,5 +1,5 @@
 import { BEST_KEY, COSTS, FIELD, STEP } from './config.js';
-import { createWorld, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
+import { createWorld, EVENT_BOSS, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
 import { ACTION_BUILD, ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot } from './shots.js';
@@ -238,6 +238,7 @@ function runGame() {
     if (events & EVENT_HIT) audio.play('bite');
     if (events & EVENT_GOAL) audio.play('goal');
     if (events & EVENT_EVENT) audio.play('event');
+    if (events & EVENT_BOSS) audio.play('growl'); // boss warning roar
     if (events & EVENT_DAWN) audio.play('dawn');
     if (events & EVENT_WIN) audio.play('win');
     if (events & EVENT_OVER) endGame();
