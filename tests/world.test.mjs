@@ -1754,6 +1754,39 @@ test('night-2 wave: wisps in Wildwood/Deep Isle, bats only in the Deep Isle, nev
   assert.ok(batPlain.circleT >= 4 && batPlain.circleT < 6, `plain interval should be 4-6 s, got ${batPlain.circleT}`);
 });
 
+test('night-1 wave: wolves spawn 520-620px out at the screen edge, banner counts wolves only, no Alpha line, strike toast shows', () => {
+  const world = createWorld(201);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  world.stageSpawnWave(1);
+  const wolves = state.wolves.filter((w) => w.kind === 'wolf');
+  assert.equal(wolves.length, 2);
+  for (const w of wolves) {
+    const d = Math.hypot(w.x - state.player.x, w.y - state.player.y);
+    assert.ok(d >= 520 && d <= 620, `night-1 wolf should spawn 520-620px out, got ${d}`);
+  }
+  assert.ok(state.banner && state.banner.text.startsWith('Night 1 — 2 wolves'),
+    `night-1 banner should read "Night 1 — 2 wolves", got ${state.banner && state.banner.text}`);
+  assert.equal(state.banner.sub, 'Stay by the fire — they fear the light.');
+  assert.ok(!/Alpha/.test(state.banner.sub), 'night 1 has no Alpha: the sub-line must not mention it');
+  assert.ok(state.toasts.some((t) => t.text === 'Wolves! Click one to strike — or stand by the fire.'),
+    'night-1 wave should toast the strike-or-fire choice');
+
+  // Banner count fix: night 2 with a lit campfire brings moths, but the
+  // headline counts wolves only (4 wolves + Alpha = 5), moths after it.
+  const night2 = createWorld(202);
+  night2.state.nextEventAt = 1e9;
+  night2.stagePlace('campfire', night2.state.player.x, night2.state.player.y);
+  night2.stageSpawnWave(2);
+  const moths = night2.state.wolves.filter((w) => w.kind === 'moth').length;
+  assert.ok(moths > 0, 'night-2 wave by a fire should bring moths');
+  assert.ok(night2.state.banner.text.startsWith('Night 2 — 5 wolves'),
+    `banner should count 5 wolves, got ${night2.state.banner.text}`);
+  assert.equal(night2.state.wolves.length, 5 + moths, 'total monsters = 5 wolves + moths');
+  assert.equal(night2.state.banner.sub, 'The fire keeps them back. The Alpha does not care.');
+});
+
 // ---- Batch 3 equipment: Mothwing Cloak + Lure Lamp ----
 
 test('mothwing cloak: bench-crafted, replaces the Thorn Cloak, re-crafting re-equips it free', () => {

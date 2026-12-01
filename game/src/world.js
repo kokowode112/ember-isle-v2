@@ -865,7 +865,10 @@ export function createWorld(seed) {
     }
     for (let i = 0; i < count; i += 1) {
       const angle = rng() * Math.PI * 2;
-      const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+      // Night 1 only: spawn 520-620 px out, at the screen edge, so the
+      // 7 s stare is a visible standoff instead of an off-screen ambush.
+      const radius = night === 1 ? 620 - rng() * 100
+        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
       spawnWolf('wolf', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
         { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
     }
@@ -889,7 +892,6 @@ export function createWorld(seed) {
           { mode: 'chase', wave: true });
       }
     }
-    const total = count + (alpha ? 1 : 0) + moths;
     // Night 2+ in the Wildwood or the Deep Isle: Mist Wisps drift in with
     // the wave. Night 1 stays winnable — no wisps before night 2.
     let wisps = 0;
@@ -900,7 +902,10 @@ export function createWorld(seed) {
         wisps = night === 2 ? MONSTERS.wisp.waveNight2 : MONSTERS.wisp.waveLater;
         for (let i = 0; i < wisps; i += 1) {
           const angle = rng() * Math.PI * 2;
-          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          // Night 1 only: spawn 520-620 px out, at the screen edge, so the
+      // 7 s stare is a visible standoff instead of an off-screen ambush.
+      const radius = night === 1 ? 620 - rng() * 100
+        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
           spawnWolf('wisp', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
             { mode: 'chase', wave: true });
         }
@@ -910,24 +915,35 @@ export function createWorld(seed) {
         bats = night === 2 ? MONSTERS.bat.waveNight2 : MONSTERS.bat.waveLater;
         for (let i = 0; i < bats; i += 1) {
           const angle = rng() * Math.PI * 2;
-          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          // Night 1 only: spawn 520-620 px out, at the screen edge, so the
+      // 7 s stare is a visible standoff instead of an off-screen ambush.
+      const radius = night === 1 ? 620 - rng() * 100
+        : WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
           spawnWolf('bat', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
             { mode: 'circle', wave: true });
         }
       }
     }
-    const totalAll = total + wisps + bats;
+    // The banner counts wolves only: moths, wisps and nightwings are
+    // listed after the count, never folded into it.
+    const wolfTotal = count + (alpha ? 1 : 0);
     const mothNote = moths > 0 ? ` + ${moths} moths by the fire` : '';
     const wispNote = wisps > 0 ? ` + ${wisps} wisps` : '';
     const batNote = bats > 0 ? ` + ${bats} nightwings` : '';
     state.banner = {
       text: state.signalBuilt
-        ? `The final wave comes for your light — ${totalAll} wolves${mothNote}${wispNote}${batNote}!`
-        : `Night ${night} — ${totalAll} ${totalAll === 1 ? 'wolf' : 'wolves'}${mothNote}${wispNote}${batNote}`,
-      sub: state.signalBuilt ? 'Hold until dawn with the flame lit.' : 'The fire keeps them back. The Alpha does not care.',
+        ? `The final wave comes for your light — ${wolfTotal} wolves${mothNote}${wispNote}${batNote}!`
+        : `Night ${night} — ${wolfTotal} ${wolfTotal === 1 ? 'wolf' : 'wolves'}${mothNote}${wispNote}${batNote}`,
+      // Night 1 has no Alpha: never print the Alpha line on night 1.
+      sub: state.signalBuilt ? 'Hold until dawn with the flame lit.'
+        : night === 1 ? 'Stay by the fire — they fear the light.'
+          : 'The fire keeps them back. The Alpha does not care.',
       t: 0,
       dur: 4,
     };
+    if (night === 1 && !state.signalBuilt) {
+      pushToast('Wolves! Click one to strike — or stand by the fire.', 'warn');
+    }
   }
 
   /** Daytime ambient boars: one spawns near the Wildwood edge (1200-1350 px
