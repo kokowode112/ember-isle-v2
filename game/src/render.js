@@ -4470,6 +4470,72 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** P0-1: persistent resource bar under the vitals — the next fire's
+   *  progress (wood/stone vs campfire 8/5, then signal 16/8), plus
+   *  berry + fibre counts. Goes green once the next fire is affordable. */
+  function drawResourceBar(state) {
+    const inv = invOf(state);
+    const structs = arr(state.structures);
+    const hasCampfire = structs.some((s) => s && s.kind === 'campfire');
+    const hasSignal = state.signalBuilt === true || structs.some((s) => s && s.kind === 'signal');
+    const target = !hasCampfire ? COSTS.campfire : !hasSignal ? COSTS.signal : null;
+    const woodNeed = target ? num(target.wood, 0) : 0;
+    const stoneNeed = target ? num(target.stone, 0) : 0;
+    const afford = target ? inv.wood >= woodNeed && inv.stone >= stoneNeed : false;
+    const segs = target
+      ? [`木 ${inv.wood}/${woodNeed}`, `石 ${inv.stone}/${stoneNeed}`]
+      : [`木 ${inv.wood}`, `石 ${inv.stone}`];
+    segs.push(`浆果 ${inv.berries}`, `纤维 ${inv.fibre}`);
+    const line = segs.join(' · ');
+    let size = 12;
+    ctx.font = font(size, true);
+    while (size > 10 && 30 + ctx.measureText(line).width > 208) { size -= 1; ctx.font = font(size, true); }
+    panel(14, 117, 208, 24);
+    text(line, 24, 134, size, afford ? '#7ee787' : '#eef1f5', 'left', true);
+  }
+
+  /** The starter quest is on screen until every step is done. */
+  function starterVisible(state) {
+    const quest = questOf(state);
+    return quest.length > 0 && quest.some((q) => q && q.done !== true);
+  }
+
+  /** P0-1: persistent starter-quest row under the day panel — the
+   *  current step highlighted gold, done steps checked off green. */
+  function drawQuestRow(state) {
+    if (!starterVisible(state)) return;
+    const quest = questOf(state);
+    let current = true;
+    const parts = quest.map((q) => {
+      const done = q && q.done === true;
+      const isCur = !done && current;
+      if (!done) current = false;
+      return {
+        text: `${done ? '✓' : isCur ? '▶' : '○'} ${q && q.label ? q.label : ''}`,
+        color: done ? '#63c74d' : isCur ? '#f2c94c' : '#8b93a3',
+      };
+    });
+    const sep = '  →  ';
+    ctx.font = font(12, true);
+    let total = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      total += ctx.measureText(parts[i].text).width;
+      if (i < parts.length - 1) total += ctx.measureText(sep).width;
+    }
+    const w = M.min(900, total + 28);
+    const x = (W - w) / 2;
+    panel(x, 72, w, 24);
+    let cx = x + 14;
+    for (let i = 0; i < parts.length; i += 1) {
+      text(parts[i].text, cx, 88, 12, parts[i].color, 'left', true);
+      cx += ctx.measureText(parts[i].text).width;
+      if (i < parts.length - 1) {
+        text(sep, cx, 88, 12, '#8b93a3', 'left', true);
+        cx += ctx.measureText(sep).width;
+      }
+    }
+  }
+
   /** The full inventory panel (Batch 6): on-demand only, toggled with I.
    *  Top-right, as before — the corner is free now that it is not always
    *  on, and the small minimap lives top-right too, so this panel draws
@@ -6073,7 +6139,9 @@ export function createRenderer(canvas) {
       drawPointers(state);
       drawBuildGhost(state);
       drawVitals(state, num(best, 0));
+      drawResourceBar(state);
       drawDayPanel(state);
+      drawQuestRow(state);
       drawHintBar(state);
       drawHotbar(state);
       drawMinimap(state);
