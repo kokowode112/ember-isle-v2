@@ -24,9 +24,9 @@ export const TILE = 32;
 
 /** One full day, in seconds, and the phase boundaries inside it. */
 export const DAY_LENGTH = 180;
-export const PHASE_DAY_END = 100; // day -> dusk
-export const PHASE_DUSK_END = 115; // dusk -> night
-export const PHASE_NIGHT_END = 165; // night -> dawn
+export const PHASE_DAY_END = 80; // day -> dusk
+export const PHASE_DUSK_END = 95; // dusk -> night
+export const PHASE_NIGHT_END = 160; // night -> dawn
 
 export const PLAYER = {
   speed: 230,
@@ -48,13 +48,13 @@ export const PLAYER = {
 /** Meter drains / restores, per second unless noted. */
 export const METERS = {
   max: 100,
-  hungerDrain: 0.4,
-  emberDay: 0.32,
+  hungerDrain: 0.7,
+  emberDay: 0.45,
   emberDusk: 0.45,
   emberNight: 0.55,
   emberDeepMultiplier: 1.5, // Deep Isle without a Torch
   emberTorchMultiplier: 0.75,
-  feedEmber: 20, // per wood fed with Q
+  feedEmber: 12, // per wood fed with Q
   berryHunger: 30,
   mealHunger: 80,
   mealHealth: 12,
@@ -65,12 +65,12 @@ export const METERS = {
   sprintStamina: 12,
   sprintStaminaDay1: 6, // sprint costs half on day 1
   staminaRegen: 12,
-  sanityNight: 0.35,
+  sanityNight: 0.9,
   sanityDusk: 0.15,
   sanityDay: 0.2, // sunlight restores a little
-  sanityLowEmber: 0.3, // extra drain while Ember < 30
-  sanityWolfNear: 0.5, // extra drain while a wolf is within 300
-  sanityFire: 1.2, // restored while near lit fire (within 200)
+  sanityLowEmber: 0.8, // extra drain while Ember < 30
+  sanityWolfNear: 1.0, // extra drain while a wolf is within 300
+  sanityFire: 0.6, // restored while near lit fire (within 200)
   sanityStone: 15, // restored by reading a memory stone
   sanityMeal: 12,
   sanityBerry: 2,
@@ -82,25 +82,25 @@ export const METERS = {
 export const GATHER = {
   treeWood: 1,
   rockStone: 1,
-  bushBerries: 2,
+  bushBerries: 1,
   bushFibre: 1,
   hatchetBonus: 1,
-  zoneBonus: { meadow: 0, wildwood: 1, deep: 2 },
-  regrowSeconds: 60,
+  zoneBonus: { meadow: 0, wildwood: 0, deep: 1 },
+  regrowSeconds: 120,
   streakWindow: 10, // gather again within this many seconds to keep the streak
   streakBonusEvery: 3, // every 3rd gather in a row pays +5 score
   streakBonus: 5,
-  discoveryBonus: 10, // first gather / berry / stone / friend / craft each pay this
+  discoveryBonus: 5, // first gather / berry / stone / friend / craft each pay this
 };
 
 /** Build and craft costs, in resources. */
 export const COSTS = {
-  campfire: { wood: 5, stone: 3 },
+  campfire: { wood: 8, stone: 5 },
   shelter: { wood: 8, fibre: 4 },
-  bench: { wood: 6, stone: 4 },
-  signal: { wood: 10, stone: 5 },
+  bench: { wood: 10, stone: 6 },
+  signal: { wood: 16, stone: 8 },
   trap: { wood: 3, stone: 2 },
-  hatchet: { wood: 4, stone: 2 },
+  hatchet: { wood: 6, stone: 4 },
   cloak: { fibre: 6, stone: 2, pelt: 1 },
   torch: { wood: 3, stone: 2, pelt: 1 },
 };
@@ -114,15 +114,15 @@ export const BUILD = {
 
 export const WOLF = {
   hp: 60,
-  alphaHp: 220,
-  speedNight1: 150,
+  alphaHp: 420,
+  speedNight1: 200,
   speedNight2: 185,
-  alphaSpeed: 215,
+  alphaSpeed: 245,
   tameSpeed: 250,
   tameDamage: 20,
   tameAttackCooldown: 0.9,
   tameRange: 320, // a tamed wolf engages hostiles this close
-  biteRange: 46,
+  biteRange: 70,
   biteCooldown: 1.3,
   damageNight1: 8,
   damageNight2: 10,
@@ -132,7 +132,7 @@ export const WOLF = {
   senseMeadow: 460,
   senseDeep: 700, // wolves sense you from further in the Deep Isle
   senseLowSanity: 1.3, // multiplier while sanity < 40
-  stareSeconds: 10, // dusk stare before the wave hits
+  stareSeconds: 7, // dusk stare before the wave hits
   spawnRadiusMin: 650,
   spawnRadiusMax: 750,
   fireKeepAway: 240, // ordinary wolves never close within this of a lit fire
@@ -146,10 +146,10 @@ export const WOLF = {
   lastStandRadius: 350,
 };
 
-/** Island events (the director). First at 12-22 s, then about once a minute. */
+/** Island events (the director). First at 8-15 s, then about once a minute. */
 export const EVENTS = {
-  firstMin: 12,
-  firstMax: 22,
+  firstMin: 8,
+  firstMax: 15,
   gapMin: 50,
   gapMax: 70,
   richStockpile: 45, // total resources above this can roll a harsh event
@@ -167,7 +167,7 @@ export const GOALS = [
   { id: 'tool', label: 'Craft an Ember tool' },
   { id: 'feed', label: 'Feed the Ember' },
   { id: 'stone', label: 'Read a memory stone' },
-  { id: 'signal', label: 'Build the signal fire' },
+  { id: 'signal', label: 'Signal fire (Alpha first)' },
   { id: 'alpha', label: 'Drive off the Grey Alpha' },
 ];
 

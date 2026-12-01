@@ -158,11 +158,11 @@ function botBuildFireThenIdle(w) {
     return { x: 0, y: 0, sprint: false };
   }
   if (!nearestStructure(w, 'campfire')) {
-    if (s.inventory.wood >= 5 && s.inventory.stone >= 3) {
+    if (s.inventory.wood >= 8 && s.inventory.stone >= 5) {
       w.tryBuild('campfire');
       return { x: 0, y: 0, sprint: false };
     }
-    const need = s.inventory.wood < 5 ? ['tree'] : ['rock'];
+    const need = s.inventory.wood < 8 ? ['tree'] : ['rock'];
     const t = nearestNode(w, need);
     if (t && t.d < 130) {
       w.clickAt(t.node.x, t.node.y);
@@ -179,7 +179,13 @@ function scenarioFireIdle(seed) {
   console.log(`\n[S2 fire-idle seed=${seed}] outcome=${s.outcome} elapsed=${Math.round(s.elapsed)}s day=${s.day} phase=${s.phase} hp=${Math.round(s.meters.health)} ember=${Math.round(s.meters.ember)} hunger=${Math.round(s.meters.hunger)} nightsSurvived=${s.nightsSurvived}`);
   console.log('  marks:', JSON.stringify({ ember: emberMarks, hp: healthMarks }));
   if (bad) console.log('  INVARIANT FAIL:', bad);
+  // Fire-idle still survives night 1 — but no longer untouched: sanity should
+  // have crashed at the fire while the wolves circled (see the dawn line).
+  const dawnLine = log.find((l) => l.startsWith('t=160s day1 dawn'));
+  const dawnSanity = dawnLine ? Number(/sanity=(\d+)/.exec(dawnLine)[1]) : null;
+  console.log(`  dawn day1 sanity=${dawnSanity}`);
   check(s.nightsSurvived >= 1, `S2 seed ${seed}: survives night 1 standing at the fire (nights=${s.nightsSurvived}, outcome=${s.outcome})`);
+  check(dawnSanity !== null && dawnSanity < 60, `S2 seed ${seed}: fire-idle comes out of night 1 with sanity crashed (dawn sanity=${dawnSanity})`);
   check(!bad, `S2 seed ${seed}: no invariant violations`);
   return s;
 }
@@ -211,8 +217,17 @@ function makeWinBot() {
     if (s.meters.hunger < 55 && inv.berries >= 1) w.eatBerry();
     const fire = nearestStructure(w, 'campfire');
     if (s.meters.hunger < 65 && inv.berries >= 2 && fire && fire.d < 170) w.cookMeal();
-    // Feed the Ember when it sags and we can spare wood.
-    if (s.meters.ember < 55 && inv.wood >= 6 && !s.signalBuilt) w.feedEmber();
+    // Feed the Ember, but never below the wood the next build needs: the
+    // campfire (8), the bench (10), the hatchet (6), then the signal (16).
+    // Stones need Ember >= 50 to read, so feeding is free while reading them.
+    let reserve = 0;
+    if (!fire) reserve = 8;
+    else if (!nearestStructure(w, 'bench')) reserve = 10;
+    else if (!s.tools.hatchet) reserve = 6;
+    else if (!s.signalBuilt && s.stonesRead >= 3) reserve = 16;
+    else if (!s.signalBuilt) reserve = 2; // keep 2 wood to feed at the stones
+    if (s.meters.ember < 30 && inv.wood > reserve) w.feedEmber();
+    else if (s.meters.ember < 55 && inv.wood > reserve + 6) w.feedEmber();
 
     const hostile = nearestHostile(w);
     const night = s.phase === 'night' || s.phase === 'dusk';
@@ -223,44 +238,53 @@ function makeWinBot() {
       else w.clickAt(hostile.wolf.x, hostile.wolf.y);
     }
 
-    // Night: stay by the fire, befriend or fight what comes close.
+    // Night: stay by the fire, befriend or fight what comes close — and hunt
+    // the wolves circling the fire ring, so their nearby drain on sanity ends.
     if (night) {
       if (fire) {
+        if (hostile && hostile.d < 280 && hostile.d > 135 && s.meters.health > 45) {
+          return toward(w, hostile.wolf.x, hostile.wolf.y, false);
+        }
         if (fire.d > 110) return toward(w, fire.s.x, fire.s.y, false);
         return { x: 0, y: 0, sprint: false };
       }
       return { x: 0, y: 0, sprint: false };
     }
 
-    // Day: keep berries stocked before anything else (hunger kills).
-    if (inv.berries < 4) return gatherToward(w, 'bush');
+    // Day: build first (hunger is not yet urgent); berries only when low
+    // and a bush is actually standing.
+    if (inv.berries < 2 && s.meters.hunger < 80 && nearestNode(w, ['bush'])) return gatherToward(w, 'bush');
 
     // Day: build order campfire -> bench -> hatchet.
     if (!fire) {
-      if (inv.wood >= 5 && inv.stone >= 3) { w.tryBuild('campfire'); return { x: 0, y: 0, sprint: false }; }
-      return gatherToward(w, inv.wood < 5 ? 'tree' : 'rock');
+      if (inv.wood >= 8 && inv.stone >= 5) { w.tryBuild('campfire'); return { x: 0, y: 0, sprint: false }; }
+      return gatherToward(w, inv.wood < 8 ? 'tree' : 'rock');
     }
     const bench = nearestStructure(w, 'bench');
     if (!bench) {
-      if (inv.wood >= 6 && inv.stone >= 4) { w.tryBuild('bench'); return { x: 0, y: 0, sprint: false }; }
-      return gatherToward(w, inv.wood < 6 ? 'tree' : 'rock');
+      if (inv.wood >= 10 && inv.stone >= 6) { w.tryBuild('bench'); return { x: 0, y: 0, sprint: false }; }
+      return gatherToward(w, inv.wood < 10 ? 'tree' : 'rock');
     }
     if (!s.tools.hatchet) {
-      if (bench.d < 140 && inv.wood >= 4 && inv.stone >= 2) { w.tryCraft('hatchet'); return { x: 0, y: 0, sprint: false }; }
+      if (bench.d < 140 && inv.wood >= 6 && inv.stone >= 4) { w.tryCraft('hatchet'); return { x: 0, y: 0, sprint: false }; }
       if (bench.d >= 140) return toward(w, bench.s.x, bench.s.y, true);
-      return gatherToward(w, inv.wood < 4 ? 'tree' : 'rock');
+      return gatherToward(w, inv.wood < 6 ? 'tree' : 'rock');
     }
-    // Signal: read 3 stones, then build it.
+    // Signal: read 3 stones, then build it — but only once the Grey Alpha
+    // has been driven off (the build refuses until then, so just wait).
     if (!s.signalBuilt) {
       if (s.stonesRead >= 3) {
-        if (inv.wood >= 10 && inv.stone >= 5) { w.tryBuild('signal'); return { x: 0, y: 0, sprint: false }; }
-        return gatherToward(w, inv.wood < 10 ? 'tree' : 'rock');
+        if (inv.wood >= 16 && inv.stone >= 8) { w.tryBuild('signal'); return { x: 0, y: 0, sprint: false }; }
+        return gatherToward(w, inv.wood < 16 ? 'tree' : 'rock');
       }
       const stone = nearestUnreadStone(w);
       if (stone) {
         if (stone.d < 85) {
           const r = w.clickAt(stone.stone.x, stone.stone.y);
-          if (r.result === 'too-dim' && inv.wood >= 1) w.feedEmber();
+          if (r.result === 'too-dim') {
+            if (inv.wood >= 1) w.feedEmber();
+            else return gatherToward(w, 'tree'); // no wood to feed: go chop
+          }
           return { x: 0, y: 0, sprint: false };
         }
         return toward(w, stone.stone.x, stone.stone.y, true);

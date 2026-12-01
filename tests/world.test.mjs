@@ -49,6 +49,7 @@ test('night-1 campfire repel ring: wolves at 150px and 230px turn away, one at 4
 test('gather yields, zone bonus, regrow, build and craft costs', () => {
   const world = createWorld(7);
   const { state } = world;
+  state.nextEventAt = 1e9; // silence the event director for clean gather rates
 
   // The guaranteed tree next to spawn: 1 wood in the Meadow.
   const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > 1200);
@@ -64,7 +65,7 @@ test('gather yields, zone bonus, regrow, build and craft costs', () => {
   assert.equal(world.tryGatherAt(rock.x, rock.y).result, 'gathered');
   assert.equal(state.inventory.stone, 1);
 
-  // Deep Isle pays +2 on the primary yield.
+  // Deep Isle pays +1 on the primary yield.
   const deepTree = state.nodes.find((n) => n.kind === 'tree' && zoneAt(n.x, n.y) === 'deep');
   assert.ok(deepTree, 'a tree should spawn in the Deep Isle');
   state.player.x = deepTree.x - 50;
@@ -72,17 +73,21 @@ test('gather yields, zone bonus, regrow, build and craft costs', () => {
   stepSeconds(world, 0.5); // clear the gather cooldown from the rock
   const woodBefore = state.inventory.wood;
   assert.equal(world.tryGatherAt(deepTree.x, deepTree.y).result, 'gathered');
-  assert.equal(state.inventory.wood - woodBefore, 3, '1 base + 2 Deep Isle bonus');
+  assert.equal(state.inventory.wood - woodBefore, 2, '1 base + 1 Deep Isle bonus');
 
-  // Nodes regrow 60 s after being cleared.
+  // Nodes regrow 120 s after being cleared (rewind the clock so the wait
+  // stays in daylight and no night wave spawns).
+  stepSeconds(world, 60);
+  assert.equal(tree.alive, false);
+  world.stageSetTime(10);
   stepSeconds(world, 61);
   assert.equal(tree.alive, true);
 
   // Build costs are enforced and deducted.
-  state.inventory.wood = 4;
-  state.inventory.stone = 3;
+  state.inventory.wood = 7;
+  state.inventory.stone = 5;
   assert.equal(world.tryBuild('campfire').result, 'need-resources');
-  state.inventory.wood = 5;
+  state.inventory.wood = 8;
   assert.equal(world.tryBuild('campfire').result, 'built');
   assert.equal(state.inventory.wood, 0);
   assert.equal(state.inventory.stone, 0);
@@ -94,13 +99,14 @@ test('gather yields, zone bonus, regrow, build and craft costs', () => {
 
   // Craft needs a bench nearby, then the resources.
   assert.equal(world.tryCraft('hatchet').result, 'need-bench');
+  state.inventory.wood = 10;
+  state.inventory.stone = 6;
+  assert.equal(world.tryBuild('bench').result, 'built');
+  state.inventory.wood = 5;
+  state.inventory.stone = 3;
+  assert.equal(world.tryCraft('hatchet').result, 'need-resources');
   state.inventory.wood = 6;
   state.inventory.stone = 4;
-  assert.equal(world.tryBuild('bench').result, 'built');
-  state.inventory.wood = 3;
-  state.inventory.stone = 2;
-  assert.equal(world.tryCraft('hatchet').result, 'need-resources');
-  state.inventory.wood = 4;
   assert.equal(world.tryCraft('hatchet').result, 'crafted');
   assert.equal(state.tools.hatchet, true);
   assert.ok(state.goals.find((g) => g.id === 'tool').done);
@@ -137,7 +143,7 @@ test('Ember drains faster at night than by day, and feeding restores it', () => 
   state.meters.ember = 80;
   stepSeconds(world, 10);
   const dayDrop = 80 - state.meters.ember;
-  assert.ok(dayDrop > 2 && dayDrop < 5, `day drain over 10s should be ~3.2, got ${dayDrop}`);
+  assert.ok(dayDrop > 3.5 && dayDrop < 5.5, `day drain over 10s should be ~4.5, got ${dayDrop}`);
 
   world.stageSetTime(120); // night
   state.meters.ember = 80;
@@ -159,11 +165,11 @@ test('Ember drains faster at night than by day, and feeding restores it', () => 
   const torchDrop = 80 - state.meters.ember;
   assert.ok(torchDrop < deepDrop, `torch drain ${torchDrop} should be less than deep drain ${deepDrop}`);
 
-  // Feeding: 1 wood -> +20 Ember.
+  // Feeding: 1 wood -> +12 Ember.
   state.meters.ember = 50;
   state.inventory.wood = 2;
   assert.equal(world.feedEmber().result, 'fed');
-  assert.equal(state.meters.ember, 70);
+  assert.equal(state.meters.ember, 62);
   assert.equal(state.inventory.wood, 1);
   assert.ok(state.goals.find((g) => g.id === 'feed').done);
   state.inventory.wood = 0;
@@ -227,10 +233,10 @@ test('driving off the Grey Alpha drops a Grey Pelt', () => {
   const { state } = world;
   state.tools.hatchet = true; // 46 damage a hit
   const alpha = world.spawnWolf('alpha', state.player.x + 60, state.player.y, { mode: 'chase' });
-  assert.equal(alpha.hp, 220);
+  assert.equal(alpha.hp, 420);
 
   let result = '';
-  for (let hit = 0; hit < 6; hit += 1) {
+  for (let hit = 0; hit < 10; hit += 1) {
     // Keep the Alpha in reach (attacks knock it back) and clear the cooldown.
     alpha.x = state.player.x + 60;
     alpha.y = state.player.y;
@@ -249,9 +255,11 @@ test('driving off the Grey Alpha drops a Grey Pelt', () => {
 test('signal-fire win path: build the signal fire, survive the final wave to dawn', () => {
   const world = createWorld(5);
   const { state } = world;
-  // Pretend 3 stones were read, then build campfire + signal fire by the keeper.
+  // Pretend 3 stones were read and the Grey Alpha was driven off, then build
+  // campfire + signal fire by the keeper.
   state.stonesRead = 3;
   state.signalUnlocked = true;
+  state.alphaDrivenOff = true;
   state.inventory.wood = 30;
   state.inventory.stone = 30;
   assert.equal(world.tryBuild('campfire').result, 'built');
@@ -260,7 +268,7 @@ test('signal-fire win path: build the signal fire, survive the final wave to daw
 
   // Silence the event director so the win path is the only thing being tested.
   state.nextEventAt = 1e9;
-  world.stageSetTime(99); // one second before dusk
+  world.stageSetTime(79); // one second before dusk
 
   let events = 0;
   for (let i = 0; i < 400 * 60 && !state.outcome; i += 1) {
@@ -287,7 +295,7 @@ test('determinism: two runs with the same seed and inputs are identical', () => 
     world.tryCraft('hatchet');
     world.feedEmber();
     stepSeconds(world, 30);
-    world.stageSetTime(99); // just before dusk: the night-1 wave spawns on entry
+    world.stageSetTime(79); // just before dusk: the night-1 wave spawns on entry
     stepSeconds(world, 40);
     return world.state;
   }
@@ -301,6 +309,7 @@ test('determinism: two runs with the same seed and inputs are identical', () => 
 test('gathering streaks pay +5 every 3rd gather and reset after a 10 s gap', () => {
   const world = createWorld(12);
   const { state } = world;
+  state.nextEventAt = 1e9; // silence the event director
   const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > 1200);
   const rock = state.nodes.find((n) => n.kind === 'rock' && n.x < 1200);
   const bush = state.nodes.find((n) => n.kind === 'bush' && n.x > 1200);
@@ -313,8 +322,8 @@ test('gathering streaks pay +5 every 3rd gather and reset after a 10 s gap', () 
   stepSeconds(world, 1);
   assert.equal(world.tryGatherAt(bush.x, bush.y).result, 'gathered');
   assert.equal(state.streak, 3);
-  // +10 first-chop discovery, +10 first-berry discovery, +5 streak bonus.
-  assert.equal(state.score, 25);
+  // +5 first-chop discovery, +5 first-berry discovery, +5 streak bonus.
+  assert.equal(state.score, 15);
 
   // A gap over 10 s breaks the streak.
   stepSeconds(world, 11);
@@ -333,8 +342,8 @@ test('cooking a meal by the campfire restores hunger, health and sanity', () => 
   state.inventory.berries = 2;
   assert.equal(world.cookMeal().result, 'need-fire');
 
-  state.inventory.wood = 5;
-  state.inventory.stone = 3;
+  state.inventory.wood = 8;
+  state.inventory.stone = 5;
   assert.equal(world.tryBuild('campfire').result, 'built');
   state.inventory.berries = 1;
   assert.equal(world.cookMeal().result, 'need-berries');
@@ -376,16 +385,24 @@ test('shelter rest recovers health faster than standing in the open', () => {
   assert.ok(state.meters.health > 57 && state.meters.health < 59, `in the open: ${state.meters.health}`);
 });
 
-test('Wildwood pays +1 on every gather', () => {
+test('Deep Isle pays +1 on every gather; the Wildwood pays no bonus', () => {
   const world = createWorld(15);
   const { state } = world;
+  const deepTree = state.nodes.find((n) => n.kind === 'tree' && zoneAt(n.x, n.y) === 'deep');
+  assert.ok(deepTree, 'a tree should spawn in the Deep Isle');
+  state.player.x = deepTree.x - 50;
+  state.player.y = deepTree.y;
+  const woodBefore = state.inventory.wood;
+  assert.equal(world.tryGatherAt(deepTree.x, deepTree.y).result, 'gathered');
+  assert.equal(state.inventory.wood - woodBefore, 2, '1 base + 1 Deep Isle bonus');
   const wildTree = state.nodes.find((n) => n.kind === 'tree' && zoneAt(n.x, n.y) === 'wildwood');
   assert.ok(wildTree, 'a tree should spawn in the Wildwood');
   state.player.x = wildTree.x - 50;
   state.player.y = wildTree.y;
-  const woodBefore = state.inventory.wood;
+  stepSeconds(world, 0.5);
+  const wildBefore = state.inventory.wood;
   assert.equal(world.tryGatherAt(wildTree.x, wildTree.y).result, 'gathered');
-  assert.equal(state.inventory.wood - woodBefore, 2, '1 base + 1 Wildwood bonus');
+  assert.equal(state.inventory.wood - wildBefore, 1, 'Wildwood pays no bonus');
 });
 
 test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores firelight', () => {
@@ -394,18 +411,18 @@ test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores 
 
   // Night 2 at dusk: 4 wolves + the Grey Alpha.
   state.day = 2;
-  world.stageSetTime(99);
+  world.stageSetTime(79);
   stepSeconds(world, 2);
   assert.equal(state.wolves.length, 5);
   assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 1);
   const alpha = state.wolves.find((w) => w.kind === 'alpha');
-  assert.equal(alpha.hp, 220);
+  assert.equal(alpha.hp, 420);
   assert.ok(state.banner && state.banner.text.includes('Night 2'));
 
   // Night 3: 5 wolves + the Alpha.
   world.reset();
   state.day = 3;
-  world.stageSetTime(99);
+  world.stageSetTime(79);
   stepSeconds(world, 2);
   assert.equal(state.wolves.length, 6);
   assert.equal(state.wolves.filter((w) => w.kind === 'alpha').length, 1);
@@ -426,12 +443,13 @@ test('wolf waves escalate: night 2 brings the Grey Alpha, and the Alpha ignores 
 test('sanity drains at night and restores at fire, from food and from stones', () => {
   const world = createWorld(17);
   const { state } = world;
+  state.nextEventAt = 1e9; // silence the event director
 
   // Night drain, no wolves near, Ember high.
   world.stageSetTime(120);
   state.meters.sanity = 80;
   stepSeconds(world, 10);
-  assert.ok(state.meters.sanity > 75 && state.meters.sanity < 78, `night drain: ${state.meters.sanity}`);
+  assert.ok(state.meters.sanity > 70 && state.meters.sanity < 72, `night drain: ${state.meters.sanity}`);
 
   // Daylight restores a little.
   world.stageSetTime(10);
@@ -439,14 +457,14 @@ test('sanity drains at night and restores at fire, from food and from stones', (
   stepSeconds(world, 10);
   assert.ok(state.meters.sanity > 51 && state.meters.sanity < 53, `day restore: ${state.meters.sanity}`);
 
-  // Firelight restores even at night.
+  // Firelight almost holds sanity at night: -0.9 drain + 0.6 restore.
   world.stageSetTime(120);
-  state.inventory.wood = 5;
-  state.inventory.stone = 3;
+  state.inventory.wood = 8;
+  state.inventory.stone = 5;
   world.tryBuild('campfire');
   state.meters.sanity = 50;
   stepSeconds(world, 10);
-  assert.ok(state.meters.sanity > 57 && state.meters.sanity < 60, `fire restore: ${state.meters.sanity}`);
+  assert.ok(state.meters.sanity > 46 && state.meters.sanity < 48, `fire restore: ${state.meters.sanity}`);
 
   // Eating a berry restores a little sanity; reading a stone restores a lot.
   state.meters.sanity = 50;
@@ -521,7 +539,7 @@ test('sanity below 40: wolves sense further and bite harder; sanity 0 stops heal
   assert.ok(state.meters.health > 53, `regen should resume once sane: ${state.meters.health}`);
 });
 
-test('island events: first at 12-22 s, then about once a minute', () => {
+test('island events: first at 8-15 s, then about once a minute', () => {
   const world = createWorld(31);
   const { state } = world;
   let firstAt = null;
@@ -530,7 +548,7 @@ test('island events: first at 12-22 s, then about once a minute', () => {
     if (state.eventsSeen >= 1) firstAt = state.elapsed;
   }
   assert.ok(firstAt !== null, 'a first event should fire');
-  assert.ok(firstAt >= 12 && firstAt <= 22, `first event at ${firstAt}s`);
+  assert.ok(firstAt >= 8 && firstAt <= 15, `first event at ${firstAt}s`);
   assert.ok(state.toasts.length > 0 || state.eventsSeen >= 1);
 
   let secondAt = null;
@@ -546,8 +564,8 @@ test('island events: first at 12-22 s, then about once a minute', () => {
 test('boss gate: the Ember Torch needs the Hatchet first, and both need a Grey Pelt', () => {
   const world = createWorld(22);
   const { state } = world;
-  state.inventory.wood = 6;
-  state.inventory.stone = 4;
+  state.inventory.wood = 10;
+  state.inventory.stone = 6;
   world.tryBuild('bench');
   state.inventory.wood = 3;
   state.inventory.stone = 2;
@@ -555,8 +573,8 @@ test('boss gate: the Ember Torch needs the Hatchet first, and both need a Grey P
   assert.equal(world.tryCraft('torch').result, 'need-hatchet');
   assert.equal(state.tools.torch, false);
 
-  state.inventory.wood = 4;
-  state.inventory.stone = 2;
+  state.inventory.wood = 6;
+  state.inventory.stone = 4;
   assert.equal(world.tryCraft('hatchet').result, 'crafted');
   state.inventory.wood = 3;
   state.inventory.stone = 2;
@@ -581,7 +599,7 @@ test('all eight goals complete for +10 each, and the run summary records the run
   assert.ok(state.starter.find((s) => s.id === 'wood3').done);
 
   // Stock up, then build / craft / feed through the real actions.
-  world.stageGive({ wood: 30, stone: 30, berries: 6, fibre: 6 });
+  world.stageGive({ wood: 45, stone: 30, berries: 6, fibre: 6 });
   assert.equal(world.feedEmber().result, 'fed');
   assert.ok(state.goals.find((g) => g.id === 'feed').done);
   assert.equal(world.tryBuild('campfire').result, 'built');
@@ -599,15 +617,12 @@ test('all eight goals complete for +10 each, and the run summary records the run
   state.meters.ember = 80;
   assert.equal(world.tryInteract().result, 'read');
   assert.ok(state.goals.find((g) => g.id === 'stone').done);
-  state.stonesRead = 3;
-  state.signalUnlocked = true;
-  assert.equal(world.tryBuild('signal').result, 'built');
-  assert.ok(state.goals.find((g) => g.id === 'signal').done);
 
-  // Drive off the Grey Alpha for the last goal.
+  // Drive off the Grey Alpha for the last goal — the signal fire cannot be
+  // built until it falls.
   const alpha = world.spawnWolf('alpha', state.player.x + 60, state.player.y, { mode: 'chase' });
   let result = '';
-  for (let hit = 0; hit < 6; hit += 1) {
+  for (let hit = 0; hit < 10; hit += 1) {
     alpha.x = state.player.x + 60;
     alpha.y = state.player.y;
     state.player.attackT = 0;
@@ -618,17 +633,25 @@ test('all eight goals complete for +10 each, and the run summary records the run
   assert.equal(result, 'killed-alpha');
   assert.ok(state.goals.find((g) => g.id === 'alpha').done);
 
+  state.stonesRead = 3;
+  state.signalUnlocked = true;
+  assert.equal(world.tryBuild('signal').result, 'built');
+  assert.ok(state.goals.find((g) => g.id === 'signal').done);
+  stepSeconds(world, 0.1); // refresh the derived run summary
+
   // Every goal done: 8 x +10 from goals alone, and the summary records it.
   assert.ok(state.goals.every((g) => g.done));
   assert.equal(state.summary.goalsDone, 8);
   assert.ok(state.score >= 80, `score should include 8 goals x +10, got ${state.score}`);
   assert.equal(state.summary.stones, 3);
 
-  // Survive the final wave to dawn: the run summary tells the story.
-  state.player.x = 1200;
-  state.player.y = 1200;
+  // Survive the final wave to dawn: stand by the campfire, then the run
+  // summary tells the story.
+  const fire = state.structures.find((s) => s.kind === 'campfire');
+  state.player.x = fire.x;
+  state.player.y = fire.y;
   state.nextEventAt = 1e9;
-  world.stageSetTime(99);
+  world.stageSetTime(79);
   for (let i = 0; i < 200 * 60 && !state.outcome; i += 1) world.step(STEP, IDLE, false);
   assert.equal(state.outcome, 'won');
   assert.equal(state.summary.nights, 1);
@@ -639,17 +662,20 @@ test('all eight goals complete for +10 each, and the run summary records the run
 test('render contract: the state carries every field render.js reads, in its units', () => {
   const world = createWorld(11);
   const { state } = world;
+  state.nextEventAt = 1e9; // silence the event director for this long test
 
   // Gathered nodes hide (active false) and regrow visible again.
-  // (First, so the 61 s regrow step does not cross a day boundary.)
+  // (Rewind the clock so the 120 s regrow wait stays in daylight.)
   const tree = state.nodes.find((n) => n.kind === 'tree' && n.x > 1200);
   world.tryGatherAt(tree.x, tree.y);
   assert.equal(tree.alive, false);
   assert.equal(tree.active, false);
-  // The first gather pays a +10 discovery bonus as a floating +score text.
+  // The first gather pays a +5 discovery bonus as a floating +score text.
   assert.ok(state.floaters.length > 0);
   assert.equal(state.floaters[0].maxLife, 1);
   assert.ok(state.floaters[0].life <= 1);
+  stepSeconds(world, 60);
+  world.stageSetTime(10);
   stepSeconds(world, 61);
   assert.equal(tree.alive, true);
   assert.equal(tree.active, true);
@@ -706,8 +732,8 @@ test('render contract: the state carries every field render.js reads, in its uni
 
   // Facing is radians: east 0, west PI; build places ahead of the keeper.
   state.player.facing = 0;
-  state.inventory.wood = 5;
-  state.inventory.stone = 3;
+  state.inventory.wood = 8;
+  state.inventory.stone = 5;
   world.tryBuild('campfire');
   const fire = state.structures.find((s) => s.kind === 'campfire');
   assert.ok(fire.x > state.player.x);
@@ -717,11 +743,16 @@ test('render contract: the state carries every field render.js reads, in its uni
   state.wolves.length = 0; // clear the test wolves; the final wave spawns at dusk
   state.stonesRead = 3;
   state.signalUnlocked = true;
+  state.alphaDrivenOff = true;
   state.inventory.wood = 30;
   state.inventory.stone = 30;
   world.tryBuild('signal');
+  state.meters.hunger = 100; // top up: the long test has already drained hunger
+  state.meters.health = 100;
+  state.meters.sanity = 100;
+  state.meters.ember = 80;
   state.nextEventAt = 1e9;
-  world.stageSetTime(99); // one second before dusk: the final wave comes at nightfall
+  world.stageSetTime(79); // one second before dusk: the final wave comes at nightfall
   stepSeconds(world, 85); // dusk -> night -> dawn
   assert.equal(state.outcome, 'won');
   assert.equal(state.won, true);
@@ -794,12 +825,179 @@ test('clicking a distant memory stone is too far; up close it reads', () => {
   assert.equal(state.stonesRead, 1);
 });
 
+test('no night-1 win: the signal fire needs the Grey Alpha driven off first', () => {
+  const world = createWorld(51);
+  const { state } = world;
+  // Three stones read on day 1, plenty of resources — but the Alpha has not
+  // been driven off, so the signal cannot even be built.
+  state.stonesRead = 3;
+  state.signalUnlocked = true;
+  state.inventory.wood = 30;
+  state.inventory.stone = 30;
+  assert.equal(world.tryBuild('signal').result, 'need-alpha');
+  assert.equal(state.signalBuilt, false);
+  assert.equal(state.rescuePending, false);
+
+  // The goal text says so, and the dawn summary points at the Alpha.
+  assert.match(state.goals.find((g) => g.id === 'signal').label, /Alpha/);
+
+  // Run day 1 out at the campfire: the run survives the night but is not won.
+  // (Stage the earlier goals done so the dawn summary's next goal is the signal.)
+  for (const id of ['wood5', 'bench', 'tool', 'feed', 'stone']) {
+    state.goals.find((g) => g.id === id).done = true;
+  }
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  const fire = state.structures.find((s) => s.kind === 'campfire');
+  state.player.x = fire.x;
+  state.player.y = fire.y;
+  state.meters.hunger = 100;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(79);
+  for (let i = 0; i < 200 * 60 && state.nightsSurvived < 1; i += 1) world.step(STEP, IDLE, false);
+  assert.equal(state.nightsSurvived, 1);
+  assert.equal(state.outcome, null, 'no rescue on night 1 without the Alpha');
+  assert.equal(state.won, false);
+  assert.match(state.dawnSummary.nextGoal, /Alpha/);
+});
+
+test('Alpha stats: 420 HP, 245 speed, 70 bite range, and a lunge that catches a kiter', () => {
+  const world = createWorld(52);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const alpha = world.spawnWolf('alpha', state.player.x - 300, state.player.y, { mode: 'chase' });
+  assert.equal(alpha.hp, 420);
+  assert.equal(alpha.maxHp, 420);
+
+  // The keeper walks away at 230; the Alpha walks at 245, only 15 faster —
+  // without the lunge it would still be ~225 px behind after 5 s.
+  const d0 = () => Math.hypot(alpha.x - state.player.x, alpha.y - state.player.y);
+  assert.equal(Math.round(d0()), 300);
+  stepSeconds(world, 5, { x: 1, y: 0, sprint: false });
+  assert.ok(d0() < 100, `the lunge should have closed the gap, now ${d0()}`);
+
+  // Ten hatchet hits (46 each) drive it off: 9 x 46 = 414 < 420.
+  const world2 = createWorld(53);
+  const s2 = world2.state;
+  s2.tools.hatchet = true;
+  const alpha2 = world2.spawnWolf('alpha', s2.player.x + 60, s2.player.y, { mode: 'chase' });
+  let result = '';
+  for (let hit = 0; hit < 10; hit += 1) {
+    alpha2.x = s2.player.x + 60;
+    alpha2.y = s2.player.y;
+    s2.player.attackT = 0;
+    result = world2.tryAttackAt(alpha2.x, alpha2.y).result;
+    stepSeconds(world2, 0.5);
+    if (hit < 9) assert.notEqual(result, 'killed-alpha', `9 hits must not kill: hit ${hit + 1}`);
+    if (result === 'killed-alpha') break;
+  }
+  assert.equal(result, 'killed-alpha');
+  assert.equal(s2.alphaDrivenOff, true);
+  assert.equal(s2.inventory.pelt, 1);
+});
+
+test('dawn cleanup: surviving wave wolves melt away instead of hunting by day', () => {
+  const world = createWorld(54);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // A wave wolf (the night's attackers) and a lone wanderer.
+  const waveWolf = world.spawnWolf('wolf', state.player.x + 200, state.player.y, { mode: 'chase', wave: true });
+  const wanderer = world.spawnWolf('wolf', state.player.x - 400, state.player.y, { mode: 'wander' });
+  world.stageSetTime(159); // one second before dawn
+  stepSeconds(world, 3);
+  assert.equal(state.phase, 'dawn');
+  assert.equal(state.wolves.includes(waveWolf), false, 'wave wolves should be gone at dawn');
+  assert.equal(state.wolves.filter((w) => w.wave).length, 0);
+  assert.equal(state.wolves.includes(wanderer), true, 'a non-wave wanderer stays');
+  assert.ok(state.toasts.some((t) => /melt back/.test(t.text)), 'dawn should toast the melt-away');
+});
+
+test('sanity crosses 40 on a full night away from fire with a starving Ember', () => {
+  const world = createWorld(55);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // Away from fire, Ember starving (< 30), a wolf staring 200 px away.
+  world.stageSetTime(95); // nightfall
+  state.meters.ember = 20;
+  state.meters.sanity = 100;
+  world.spawnWolf('wolf', state.player.x + 200, state.player.y, { mode: 'stare', stareT: 999 });
+  stepSeconds(world, 25);
+  assert.ok(state.meters.sanity < 40, `sanity should cross 40, now ${state.meters.sanity}`);
+
+  // By the fire, same night, no wolf near: -0.9 + 0.6 holds near 70-80.
+  const world2 = createWorld(56);
+  const s2 = world2.state;
+  s2.nextEventAt = 1e9;
+  world2.stageSetTime(95);
+  s2.meters.ember = 100;
+  s2.meters.sanity = 100;
+  world2.stagePlace('campfire', s2.player.x, s2.player.y);
+  stepSeconds(world2, 65); // the whole night
+  assert.ok(s2.meters.sanity > 70 && s2.meters.sanity < 85, `by the fire sanity should hold ~70-80, now ${s2.meters.sanity}`);
+});
+
+test('reading all five stones grants the keeper\'s blessing: slower Ember drain, +50', () => {
+  const world = createWorld(57);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.meters.ember = 80;
+  for (let i = 0; i < 5; i += 1) {
+    const stone = state.stones[i];
+    state.player.x = stone.x - 20;
+    state.player.y = stone.y;
+    state.meters.ember = 80;
+    assert.equal(world.tryInteract().result, 'read');
+  }
+  assert.equal(state.stonesRead, 5);
+  assert.equal(state.stoneBlessing, true);
+  assert.ok(state.score >= 50, `blessing should pay +50, score is ${state.score}`);
+  assert.ok(state.toasts.some((t) => /blessing/i.test(t.text)));
+
+  // Blessed Ember drains 15% slower: a full night costs ~30 instead of ~36.
+  world.stageSetTime(95);
+  state.player.x = 1200; // back in the Meadow so the Deep Isle rate does not apply
+  state.player.y = 1200;
+  state.meters.ember = 80;
+  stepSeconds(world, 65);
+  const blessedDrop = 80 - state.meters.ember;
+  assert.ok(blessedDrop > 28 && blessedDrop < 33, `blessed night drain should be ~30, got ${blessedDrop}`);
+});
+
+test('fire keep-away ring shrinks as the Ember starves', () => {
+  const world = createWorld(58);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  world.stagePlace('campfire', 1200, 1200);
+  const dFire = (w) => Math.hypot(w.x - 1200, w.y - 1200);
+
+  // Ember >= 50: the full 240 px ring.
+  state.meters.ember = 80;
+  const wolf = world.spawnWolf('wolf', 1500, 1200, { mode: 'chase', wave: true });
+  stepSeconds(world, 3);
+  assert.ok(dFire(wolf) >= 239, `ring at Ember 80 should be 240, wolf at ${dFire(wolf)}`);
+
+  // Ember 25-49: the ring shrinks to 160.
+  state.meters.ember = 40;
+  wolf.x = 1500;
+  wolf.y = 1200;
+  stepSeconds(world, 3);
+  assert.ok(dFire(wolf) >= 159 && dFire(wolf) <= 175, `ring at Ember 40 should be 160, wolf at ${dFire(wolf)}`);
+
+  // Ember < 25: the ring shrinks to 120.
+  state.meters.ember = 20;
+  wolf.x = 1400;
+  wolf.y = 1200;
+  stepSeconds(world, 3);
+  assert.ok(dFire(wolf) >= 119 && dFire(wolf) <= 135, `ring at Ember 20 should be 120, wolf at ${dFire(wolf)}`);
+});
+
 test('signal fire built at night brings the final wave at once', () => {
   const world = createWorld(43);
   const { state } = world;
   world.stageSetTime(120); // night
   state.stonesRead = 3;
   state.signalUnlocked = true;
+  state.alphaDrivenOff = true;
   state.inventory.wood = 30;
   state.inventory.stone = 30;
   assert.equal(world.tryBuild('signal').result, 'built');

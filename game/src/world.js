@@ -1,46 +1,43 @@
-// Ember Isle v2 — the simulation: island, keeper, meters, gather / build /
+// Ember Isle v2 — the simulation: island, keeper, meters, gather/build/
 // craft, wolves and the Grey Alpha, memory stones, island events, zones,
-// goals, win / lose. No drawing, no browser, no Date.now, no Math.random:
+// goals, win/lose. No drawing, no browser, no Date.now, no Math.random:
 // every random draw comes from the seeded RNG in createWorld(seed), so the
 // same seed + same inputs always give the same run. step() advances one
 // fixed step and returns what happened as bit flags.
 //
 // STATE SHAPE (world.state — the contract render.js / shots.js build
-// against; do not rename fields; RENDER = names/units render.js reads):
-// seed, elapsed (=time), day, timeSeconds, timeOfDay (0 dawn, .25 noon,
-// .5 dusk, .75 midnight), phase ('day'|'dusk'|'night'|'dawn'), phaseT,
-// isNight (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR},
-// player {x,y,facing (rad, 0 east), moving, sprinting, chopAnim, hitFlash,
-// invulnerable, attackT, gatherT, invulnT, dead}, meters {health, hunger,
-// stamina, sanity, ember} (0..100), inventory {wood,stone,berries,fibre,
-// pelt} (also state.inv), tools {hatchet,cloak,torch}, nodes [{kind
-// 'tree'|'rock'|'bush'|'stone', x,y,alive,active,regrowT,variant,read,text,
-// index}] (stones live here AND in state.stones, same objects), stones
-// [{index,x,y,text,read}], structures [{kind 'campfire'|'shelter'|'bench'|
-// 'signal'|'trap', x,y,lit}], wolves [{id,kind 'wolf'|'alpha',alpha,x,y,hp,
-// maxHp,mode 'stare'|'chase'|'wander'|'flee'|'tamed',state (mirror, tamed
-// reads 'chase'),facing,hitFlash,stareT,wave,tamed,biteT,attackT,fleeT,
-// aggro,wanderX,wanderY,wanderT}], particles [], goals [{id,label,done}]
-// (+10 each), quest (=starter) [{id,label,done}], score, streak,
-// woodGathered, friends, stonesRead, signalUnlocked, signalBuilt,
+// against; do not rename fields):
+// seed, elapsed (=time), day, timeSeconds, timeOfDay (0..1), phase
+// ('day'|'dusk'|'night'|'dawn'), phaseT, isNight (=night), nightsSurvived,
+// island {cx,cy,radius,meadowR,wildwoodR}, player {x,y,facing, moving,
+// sprinting, chopAnim, hitFlash, invulnerable, attackT, gatherT, invulnT,
+// dead}, meters {health, hunger, stamina, sanity, ember}, inventory
+// {wood,stone,berries,fibre,pelt} (also state.inv), tools {hatchet,cloak,
+// torch}, nodes [{kind 'tree'|'rock'|'bush'|'stone', x,y,alive,active,
+// regrowT,variant,read,text,index}] (stones also in state.stones, same
+// objects), stones [{index,x,y,text,read}], structures [{kind 'campfire'|
+// 'shelter'|'bench'|'signal'|'trap', x,y,lit}], wolves [{id,kind
+// 'wolf'|'alpha',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|'flee'|
+// 'tamed',state (mirror; tamed reads 'chase'),facing,hitFlash,stareT,wave,
+// tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,lungeT,
+// lungeWindup}], particles [], goals [{id,label,done}] (+10 each), quest
+// (=starter) [{id,label,done}], score, streak, woodGathered, friends,
+// stonesRead, signalUnlocked, signalBuilt, alphaDrivenOff, stoneBlessing,
 // finalWave, rescuePending, eventsSeen, lastStandUsed, outcome (null|
 // 'won'|'lost'), outcomeReason ('rescued'|'slain'|'starved'|''), won, dead,
 // runStory, summary {nights,friends,stones,events,goalsDone}, ship
-// {x,y,progress}, banner {text,sub,t,dur} (t counts UP), dawnSummary
-// {title,lines,night,friends,stonesRead,score,nextGoal}, toasts
-// [{text,kind,t,dur}] (newest first, t counts UP), floaters
-// [{x,y,text,life,maxLife}] (life counts DOWN), zone ('meadow'|'wildwood'|
-// 'deep'), deepWarning, sanityFray (=whisper), lightRadius, shake (px,
-// decays in step), explored (Set "gx,gy"), mapCell (120), showMinimap,
-// muted, newBest, ui {minimap,muted}.
+// {x,y,progress}, banner {text,sub,t,dur}, dawnSummary {title,lines,night,
+// friends,stonesRead,score,nextGoal}, toasts [{text,kind,t,dur}], floaters
+// [{x,y,text,life,maxLife}], zone ('meadow'|'wildwood'|'deep'), deepWarning,
+// sanityFray (=whisper), lightRadius, shake, explored (Set "gx,gy"),
+// mapCell (120), showMinimap, muted, newBest, ui {minimap,muted}.
 //
 // WORLD API — createWorld(seed): { state, reset, step, clickAt, tryGatherAt,
 // tryAttackAt, tryInteract, tryBuild, tryCraft, eatBerry, cookMeal,
 // feedEmber, befriendWolf, zoneAt, spawnWolf, placeStructure, stageGive,
-// stageSetTime, stageSpawnWave, stagePlace }. step(dt, move, harmless):
-// move = { x, y, sprint } (already normalised). Action methods return a
-// short result string ('built', 'need-wood', ...) so the caller can toast
-// / play sound without reading the world first.
+// stageSetTime, stageSpawnWave, stagePlace }. step(dt, move, harmless);
+// move = {x,y,sprint} (normalised). Actions return a short result string
+// ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
   BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, PHASE_DAY_END,
@@ -86,7 +83,7 @@ export function createWorld(seed) {
 
   const state = {};
 
-  // -- island generation (seeded; identical for identical seeds) ----------------
+  // -- island generation (seeded) --
   function scatterNodes(kind, count, minR, maxR) {
     const placed = [];
     let guard = 0;
@@ -109,13 +106,11 @@ export function createWorld(seed) {
     rng = createRandom(seed);
     nextWolfId = 1;
     const nodes = [];
-    // The first-60-seconds hook: the keeper wakes next to a tree, a rock, a
-    // bush and a memory stone, so the first chop is seconds away.
+    // The keeper wakes next to a tree, a rock, a bush and a stone.
     nodes.push({ kind: 'tree', x: ISLAND.centre + 95, y: ISLAND.centre - 40, alive: true, active: true, regrowT: 0, variant: 0 });
     nodes.push({ kind: 'rock', x: ISLAND.centre - 90, y: ISLAND.centre + 55, alive: true, active: true, regrowT: 0, variant: 1 });
     nodes.push({ kind: 'bush', x: ISLAND.centre + 70, y: ISLAND.centre + 95, alive: true, active: true, regrowT: 0, variant: 2 });
-    // Memory stones live in state.nodes too (same objects as state.stones) so
-    // the renderer draws them and marks them on the minimap.
+    // Stones live in state.nodes too (same objects as state.stones).
     const stones = [{
       kind: 'stone', index: 0, x: ISLAND.centre + 150, y: ISLAND.centre + 30,
       text: STONE_TEXTS[0], read: false, alive: true, active: true, regrowT: 0, variant: 0,
@@ -132,9 +127,9 @@ export function createWorld(seed) {
     }
     nodes.push(...stones);
     state.nodes = nodes;
-    state.nodes.push(...scatterNodes('tree', 26, 180, 1080));
+    state.nodes.push(...scatterNodes('tree', 18, 180, 1080));
     state.nodes.push(...scatterNodes('rock', 16, 180, 1080));
-    state.nodes.push(...scatterNodes('bush', 14, 180, 1080));
+    state.nodes.push(...scatterNodes('bush', 8, 180, 1080));
 
     const starter = STARTER_QUEST.map((s) => ({ id: s.id, label: s.label, done: false }));
     return {
@@ -171,6 +166,8 @@ export function createWorld(seed) {
       stonesRead: 0,
       signalUnlocked: false,
       signalBuilt: false,
+      alphaDrivenOff: false,
+      stoneBlessing: false,
       finalWave: false,
       rescuePending: false,
       eventsSeen: 0,
@@ -208,15 +205,13 @@ export function createWorld(seed) {
     Object.assign(state, fresh);
   }
 
-  // -- small helpers ------------------------------------------------------------
+  // -- small helpers --
   function pushToast(text, kind) {
-    // t counts UP from 0; render.js fades the toast out as t approaches dur.
     state.toasts.unshift({ text, kind: kind || 'info', t: 0, dur: 5 });
     if (state.toasts.length > 5) state.toasts.length = 5;
   }
 
   function pushFloater(x, y, text) {
-    // life counts DOWN from maxLife; render.js fades and lifts with the ratio.
     state.floaters.push({ x, y, text, life: 1, maxLife: 1 });
     if (state.floaters.length > 12) state.floaters.shift();
   }
@@ -285,7 +280,7 @@ export function createWorld(seed) {
     return best;
   }
 
-  // -- damage / death -----------------------------------------------------------
+  // -- damage / death --
   function buildRunStory() {
     const nights = state.nightsSurvived;
     const friends = state.friends;
@@ -305,12 +300,12 @@ export function createWorld(seed) {
   /** Returns EVENT_OVER when the run ends, EVENT_HIT on a survived hit, 0 if ignored. */
   function damagePlayer(amount, source) {
     if (state.outcome || state.player.invulnT > 0) return 0;
-    state.player.invulnT = 0.6;
+    state.player.invulnT = 0.3;
     state.player.hitFlash = 1;
     state.meters.health -= amount;
     state.shake = 7;
     if (state.meters.health > 0) return EVENT_HIT;
-    // Lethal: Last Stand spends the one second chance; otherwise the run ends.
+    // Lethal hit: Last Stand spends the one second chance.
     if (!state.lastStandUsed) {
       state.lastStandUsed = true;
       state.meters.health = WOLF.lastStandHealth;
@@ -336,6 +331,7 @@ export function createWorld(seed) {
     const index = state.wolves.indexOf(wolf);
     if (index >= 0) state.wolves.splice(index, 1);
     if (wolf.kind === 'alpha') {
+      state.alphaDrivenOff = true;
       state.inventory.pelt += 1;
       state.meters.ember = clamp(state.meters.ember + WOLF.alphaEmber, 0, METERS.max);
       addScore(WOLF.alphaScore, wolf.x, wolf.y);
@@ -361,7 +357,7 @@ export function createWorld(seed) {
     return range;
   }
 
-  // -- wolves -------------------------------------------------------------------
+  // -- wolves --
   function spawnWolf(kind, x, y, opts) {
     const o = opts || {};
     const wolf = {
@@ -382,6 +378,8 @@ export function createWorld(seed) {
       biteT: 0,
       attackT: 0,
       fleeT: 0,
+      lungeT: 2, // Alpha only: seconds until its next lunge
+      lungeWindup: 0, // Alpha only: telegraph pause before the dash
       aggro: !!o.wave,
       wanderX: x,
       wanderY: y,
@@ -435,26 +433,32 @@ export function createWorld(seed) {
     return { x: wolf.x + ((tx - wolf.x) / d) * stepLen, y: wolf.y + ((ty - wolf.y) / d) * stepLen };
   }
 
-  /** Ordinary wolves never enter the 240 px ring around a lit fire: inside the
-   *  ring they turn straight away; outside it their step slides along the ring. */
+  /** The fire's keep-away ring shrinks as the Ember starves: 240 px while
+   *  Ember >= 50, 160 below 50, 120 below 25. */
+  function fireRing() {
+    const e = state.meters.ember;
+    return e >= 50 ? WOLF.fireKeepAway : e >= 25 ? 160 : 120;
+  }
+
+  /** Ordinary wolves never enter the fire ring: inside it they turn straight
+   *  away; outside it their step slides along the ring. */
   function applyFireKeepAway(wolf, nx, ny) {
     if (wolf.kind === 'alpha') return { x: nx, y: ny };
+    const ring = fireRing();
     const found = nearestLitFire(wolf.x, wolf.y);
     if (!found) return { x: nx, y: ny };
     const { fire } = found;
     const dNow = dist(wolf.x, wolf.y, fire.x, fire.y);
-    if (dNow < WOLF.fireKeepAway) {
-      // Inside the ring: flee directly away from the fire.
+    if (dNow < ring) {
       const away = moveToward(wolf, wolf.x + (wolf.x - fire.x), wolf.y + (wolf.y - fire.y), wolfSpeed(wolf), 1 / 60);
       return away;
     }
     const dNext = dist(nx, ny, fire.x, fire.y);
-    if (dNext >= WOLF.fireKeepAway) return { x: nx, y: ny };
-    // Slide along the ring instead of crossing it.
+    if (dNext >= ring) return { x: nx, y: ny };
     const dx = nx - fire.x;
     const dy = ny - fire.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { x: fire.x + (dx / len) * WOLF.fireKeepAway, y: fire.y + (dy / len) * WOLF.fireKeepAway };
+    return { x: fire.x + (dx / len) * ring, y: fire.y + (dy / len) * ring };
   }
 
   function updateWolf(wolf, dt, harmless) {
@@ -463,7 +467,6 @@ export function createWorld(seed) {
     if (wolf.hitFlash > 0) wolf.hitFlash = Math.max(0, wolf.hitFlash - dt * 2);
 
     if (wolf.tamed) {
-      // A befriended wolf fights beside the keeper for the night.
       const foe = nearestWolf(wolf.x, wolf.y, WOLF.tameRange, false);
       if (foe) {
         const next = moveToward(wolf, foe.x, foe.y, WOLF.tameSpeed, dt);
@@ -512,9 +515,8 @@ export function createWorld(seed) {
     }
 
     const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
-    // Wandering wolves are day-docile: they only hunt after dusk (a lone
-    // howl-wolf must not kill a gathering keeper in the first minute).
-    // Wave wolves, aggro wolves and chase-mode wolves still hunt by day.
+    // Wandering wolves are day-docile: they only hunt after dusk; wave,
+    // aggro and chase-mode wolves still hunt by day.
     const hunting = wolf.wave || wolf.aggro || (dp <= senseRange() && (state.phase !== 'day' || wolf.mode !== 'wander'));
     let next;
     if (!hunting) {
@@ -526,13 +528,31 @@ export function createWorld(seed) {
       }
       next = moveToward(wolf, wolf.wanderX, wolf.wanderY, 40, dt);
     } else {
+      // Alpha lunge: 0.35 s crouch, then a 300 px dash, ~4 s cooldown.
+      if (wolf.alpha) {
+        wolf.lungeT -= dt;
+        if (wolf.lungeWindup > 0) {
+          wolf.lungeWindup -= dt;
+          if (wolf.lungeWindup <= 0) {
+            const dash = moveToward(wolf, state.player.x, state.player.y, 300, 1);
+            wolf.x = dash.x;
+            wolf.y = dash.y;
+          }
+          return 0;
+        }
+        if (wolf.lungeT <= 0 && dp > 90 && dp < 340) {
+          wolf.lungeT = 4;
+          wolf.lungeWindup = 0.35;
+          return 0;
+        }
+      }
       next = moveToward(wolf, state.player.x, state.player.y, wolfSpeed(wolf), dt);
     }
     const kept = applyFireKeepAway(wolf, next.x, next.y);
     wolf.x = kept.x;
     wolf.y = kept.y;
 
-    // Spike traps spring for -30 on the first wolf that steps on one.
+    // Spike traps spring on the first wolf that steps on one.
     for (let i = state.structures.length - 1; i >= 0; i -= 1) {
       const s = state.structures[i];
       if (s.kind !== 'trap') continue;
@@ -546,8 +566,7 @@ export function createWorld(seed) {
       }
     }
 
-    // Bite: only a hunting wolf bites (a wandering wolf that drifts onto the
-    // keeper by day does not).
+    // Bite: only a hunting wolf bites.
     if (!state.outcome && hunting && dist(wolf.x, wolf.y, state.player.x, state.player.y) < WOLF.biteRange && wolf.biteT <= 0) {
       wolf.biteT = WOLF.biteCooldown;
       return damagePlayer(biteDamage(wolf), 'wolf');
@@ -555,7 +574,7 @@ export function createWorld(seed) {
     return 0;
   }
 
-  // -- gather / build / craft / eat / feed / befriend --------------------------------
+  // -- gather / build / craft / eat / feed / befriend --
   function gatherNode(node) {
     const zone = zoneAt(node.x, node.y);
     const bonus = GATHER.zoneBonus[zone];
@@ -577,7 +596,7 @@ export function createWorld(seed) {
     state.player.gatherT = PLAYER.gatherCooldown;
     state.player.chopAnim = 1;
 
-    // Gathering streak: again within 10 s climbs the streak; every 3rd pays +5.
+    // Streak: gather again within 10 s; every 3rd pays +5.
     if (state.elapsed - state.lastGatherAt <= GATHER.streakWindow) state.streak += 1;
     else state.streak = 1;
     state.lastGatherAt = state.elapsed;
@@ -632,7 +651,12 @@ export function createWorld(seed) {
     events |= completeGoal('stone');
     if (state.stonesRead >= BUILD.stonesToUnlockSignal && !state.signalUnlocked) {
       state.signalUnlocked = true;
-      pushToast('You know the signal pattern! Build the signal fire (4).', 'goal');
+      pushToast('Signal pattern known! Drive off the Alpha first (4).', 'goal');
+    }
+    if (state.stonesRead === 5) {
+      state.stoneBlessing = true;
+      addScore(50, stone.x, stone.y - 40);
+      pushToast("All five memories! The keeper's blessing: Ember burns slower. +50", 'goal');
     }
     return { result: 'read', events };
   }
@@ -665,7 +689,6 @@ export function createWorld(seed) {
     best.hp -= state.tools.hatchet ? PLAYER.hatchetDamage : PLAYER.attackDamage;
     best.hitFlash = 1;
     best.aggro = true;
-    // Knock the wolf back a step.
     const d = dist(best.x, best.y, state.player.x, state.player.y) || 1;
     best.x += ((best.x - state.player.x) / d) * 24;
     best.y += ((best.y - state.player.y) / d) * 24;
@@ -697,8 +720,7 @@ export function createWorld(seed) {
     if (!target) return { result: 'nothing', events: 0 };
     if (targetKind === 'wolf') return tryAttackAt(wx, wy);
     if (targetKind === 'stone') {
-      // Stones are read, not gathered — and only from reading range, like
-      // tryInteract: a click on a far stone must not read it.
+      // Stones are read from reading range, like tryInteract.
       if (dist(state.player.x, state.player.y, target.x, target.y) > PLAYER.interactRange) return { result: 'too-far', events: 0 };
       return readStone(target);
     }
@@ -709,6 +731,7 @@ export function createWorld(seed) {
     const cost = COSTS[kind];
     if (!cost) return { result: 'unknown', events: 0 };
     if (kind === 'signal' && !state.signalUnlocked) return { result: 'need-stones', events: 0 };
+    if (kind === 'signal' && !state.alphaDrivenOff) return { result: 'need-alpha', events: 0 };
     if (kind === 'trap' && state.structures.filter((s) => s.kind === 'trap').length >= BUILD.trapMax) {
       return { result: 'max-traps', events: 0 };
     }
@@ -733,8 +756,7 @@ export function createWorld(seed) {
       state.signalBuilt = true;
       events |= completeGoal('signal');
       pushToast('Signal fire built! At nightfall the final wave comes.', 'goal');
-      // Built after nightfall: the final wave comes now, not tomorrow —
-      // otherwise the rescue at dawn would be free.
+      // Built after nightfall: the final wave comes now, not tomorrow.
       if ((state.phase === 'dusk' || state.phase === 'night') && !state.finalWave) spawnWave();
     } else if (kind === 'shelter') {
       pushToast('Shelter built — rest near it to recover health.', 'info');
@@ -793,7 +815,7 @@ export function createWorld(seed) {
     if (state.inventory.wood < 1) return { result: 'need-wood', events: 0 };
     state.inventory.wood -= 1;
     state.meters.ember = clamp(state.meters.ember + METERS.feedEmber, 0, METERS.max);
-    pushToast('The Ember flares! +20', 'info');
+    pushToast('The Ember flares! +12', 'info');
     return { result: 'fed', events: completeGoal('feed') };
   }
 
@@ -817,7 +839,7 @@ export function createWorld(seed) {
     return { result: 'befriended', events };
   }
 
-  // -- island events --------------------------------------------------------------
+  // -- island events --
   function fireEvent() {
     state.eventsSeen += 1;
     const total = state.inventory.wood + state.inventory.stone + state.inventory.berries + state.inventory.fibre;
@@ -861,7 +883,7 @@ export function createWorld(seed) {
     return EVENT_EVENT;
   }
 
-  // -- day / night ------------------------------------------------------------------
+  // -- day / night --
   function onPhaseEnter(next) {
     if (next === 'dusk') {
       spawnWave();
@@ -882,10 +904,11 @@ export function createWorld(seed) {
         score: state.score,
         nextGoal: nextLabel,
       };
-      // Tamed wolves slip away at dawn.
+      // Tamed wolves leave at dawn; wave wolves melt back into the trees.
       for (let i = state.wolves.length - 1; i >= 0; i -= 1) {
-        if (state.wolves[i].tamed) state.wolves.splice(i, 1);
+        if (state.wolves[i].tamed || state.wolves[i].wave) state.wolves.splice(i, 1);
       }
+      pushToast('Dawn breaks — the surviving wolves melt back into the trees.', 'info');
       state.finalWave = false;
       if (state.nightsSurvived >= 1) completeStarter('night1');
       if (state.rescuePending && !state.outcome) {
@@ -895,12 +918,12 @@ export function createWorld(seed) {
         state.dead = false;
         state.ship.progress = 0.9;
         state.runStory = `Rescued at dawn on day ${state.day + 1}! ${buildRunStory()}`;
-        state.banner = { text: 'A ship turns toward your light — rescued!', sub: '', t: 0, dur: 6 };
+        state.banner = { text: state.stoneBlessing ? 'A ship turns to the true keeper — rescued!' : 'A ship turns toward your light — rescued!', sub: '', t: 0, dur: 6 };
       }
     }
   }
 
-  // -- the step -----------------------------------------------------------------------
+  // -- the step --
   /**
    * One fixed step. `move` is { x, y, sprint } with x/y already normalised.
    * With `harmless` set (the title screen's backdrop) time passes and wolves
@@ -948,7 +971,6 @@ export function createWorld(seed) {
     if (player.chopAnim > 0) player.chopAnim = Math.max(0, player.chopAnim - dt * 3);
     if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - dt * 2);
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 25);
-    // Banner / toasts count UP (render.js fades them as t approaches dur).
     if (state.banner) {
       state.banner.t += dt;
       if (state.banner.t >= state.banner.dur) state.banner = null;
@@ -982,7 +1004,7 @@ export function createWorld(seed) {
       player.sprinting = false;
     }
 
-    // Nodes regrow 60 s after being cleared.
+    // Nodes regrow 120 s after being cleared.
     for (const node of state.nodes) {
       if (!node.alive) {
         node.regrowT -= dt;
@@ -996,7 +1018,8 @@ export function createWorld(seed) {
       const zone = zoneAt(player.x, player.y);
       const emberRate = (state.phase === 'night' ? METERS.emberNight : state.phase === 'dusk' ? METERS.emberDusk : METERS.emberDay)
         * (zone === 'deep' && !state.tools.torch ? METERS.emberDeepMultiplier : 1)
-        * (state.tools.torch ? METERS.emberTorchMultiplier : 1);
+        * (state.tools.torch ? METERS.emberTorchMultiplier : 1)
+        * (state.stoneBlessing ? 0.85 : 1);
       m.ember = clamp(m.ember - emberRate * dt, 0, METERS.max);
       m.hunger = clamp(m.hunger - METERS.hungerDrain * dt, 0, METERS.max);
       if (player.sprinting) {
@@ -1033,16 +1056,14 @@ export function createWorld(seed) {
     }
 
     // -- wolves --
-    // Snapshot iteration: a kill inside updateWolf splices state.wolves, and
-    // index iteration would then process one wolf twice in a step.
+    // Snapshot: a kill inside updateWolf splices state.wolves.
     for (const wolf of [...state.wolves]) {
       if (!state.wolves.includes(wolf)) continue; // killed earlier this step
       const px = wolf.x;
       const py = wolf.y;
       events |= updateWolf(wolf, dt, harmless);
       if (state.wolves.includes(wolf)) {
-        // Render mirrors: facing follows movement, state mirrors mode
-        // ('tamed' reads as 'chase' — the tamed tint comes from wolf.tamed).
+        // Render mirrors: facing follows movement, state mirrors mode.
         if (wolf.x !== px || wolf.y !== py) wolf.facing = Math.atan2(wolf.y - py, wolf.x - px);
         wolf.state = wolf.mode === 'tamed' ? 'chase' : wolf.mode;
       }
@@ -1075,7 +1096,7 @@ export function createWorld(seed) {
     return events;
   }
 
-  // -- staging helpers for shots.js (deterministic; also handy for tests) -------------
+  // -- staging helpers for shots.js --
   function stageGive(patch) {
     for (const key of Object.keys(patch)) {
       if (key in state.inventory) state.inventory[key] += patch[key];

@@ -22,6 +22,46 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// ---- Ember Isle v2: build identity + preflight (written for this entry) ----
+//
+// main.ts is the build entrypoint, so it owns two jobs the starter does not:
+//   1. Stamp this build with the game's identity (name/version/build) and print
+//      it, so a local `node main.ts` run shows exactly what was packaged.
+//   2. Preflight-check the entrypoint before buildDossier runs: the page, the
+//      screenshots and their sizes. buildDossier reports the first refusal it
+//      meets; these checks fail earlier with a plain message naming the file,
+//      which is cheaper to read when iterating on art or staging screenshots.
+
+const GAME_ID = 'ember-isle';
+const GAME_NAME = 'Ember Isle';
+const GAME_VERSION = '2.3.0';
+const GAME_BUILD = 'rebuild-2026-12-01';
+
+function fail(message: string): never {
+  console.error(`main.ts: ${message}`);
+  process.exit(1);
+}
+
+function preflight(): { shots: string[] } {
+  const index = join(here, 'game', 'index.html');
+  if (!existsSync(index)) fail('game/index.html is missing — the page a browser opens');
+  const shotsDir = join(here, 'screenshots');
+  if (!existsSync(shotsDir)) fail('screenshots/ is missing — the cover and play shots live there');
+  const shots = readdirSync(shotsDir)
+    .filter((name) => !name.startsWith('.') && /\.(png|jpe?g)$/i.test(name))
+    .sort();
+  if (shots.length === 0) fail('screenshots/ holds no image — the first by name is the cover');
+  if (shots.length > 4) fail(`screenshots/ has ${shots.length} images (max 4)`);
+  for (const name of shots) {
+    const bytes = lstatSync(join(shotsDir, name)).size;
+    if (bytes > 262144) fail(`screenshots/${name} is ${bytes} bytes (max 262144)`);
+  }
+  return { shots };
+}
+
+const flight = preflight();
+console.log(`${GAME_NAME} ${GAME_VERSION} (${GAME_BUILD}): packaging ${flight.shots.length} screenshots — ${flight.shots.join(', ')}`);
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
@@ -49,6 +89,11 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+if (process.exitCode !== 1) {
+  const dossierBytes = lstatSync(join(out, 'dossier.json')).size;
+  console.log(`${GAME_NAME} ${GAME_VERSION} (${GAME_ID}): dossier.json written (${dossierBytes.toLocaleString('en-US')} bytes)`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
