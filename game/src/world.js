@@ -1507,13 +1507,22 @@ export function createWorld(seed) {
     }
 
     if (wolf.mode === 'sweep') {
+      // The fissure clock runs through the sweep too — otherwise the
+      // 3 s sweep cycle starves the 10 s fire-line whenever the keeper
+      // stays in melee range (playtest round 1).
+      wolf.firelineT -= dt;
       wolf.sweepTelegraph -= dt;
       if (wolf.sweepTelegraph <= 0) {
         wolf.mode = 'chase';
         wolf.sweepT = W.sweepCooldown;
         // The arc lands: 180° in front of the Warden, out to 130 px.
+        // A keeper standing on the Warden's own tile (d ~ 0 — the Warden
+        // chases onto the keeper, it has no standoff) is inside the arc
+        // by definition: the old `d > 0.01` guard made the sweep whiff
+        // forever at point-blank, the range a melee keeper fights at.
         const d = dist(wolf.x, wolf.y, state.player.x, state.player.y);
-        if (d <= W.sweepRange && d > 0.01) {
+        if (d <= W.sweepRange) {
+          if (d <= 0.01) return damagePlayer(W.sweepDamage, 'warden');
           const px = (state.player.x - wolf.x) / d;
           const py = (state.player.y - wolf.y) / d;
           if (px * wolf.sweepDirX + py * wolf.sweepDirY > 0) {
@@ -1559,16 +1568,9 @@ export function createWorld(seed) {
       state.wardenActive = false;
       return 0;
     }
-    // Sweep: inside 130 px, every 3 s, a 0.8 s red-arc telegraph first.
-    if (wolf.sweepT > 0) wolf.sweepT -= dt;
-    if (dp <= W.sweepRange && wolf.sweepT <= 0) {
-      wolf.mode = 'sweep';
-      wolf.sweepTelegraph = W.sweepTelegraph;
-      const d = dp || 1;
-      wolf.sweepDirX = (state.player.x - wolf.x) / d;
-      wolf.sweepDirY = (state.player.y - wolf.y) / d;
-      return 0;
-    }
+    // Fire-line first, then the sweep: a due fissure must not queue
+    // behind another sweep, or the 10 s cadence slips whenever the
+    // keeper stays in melee range (playtest round 1).
     // Fire-line: every 10 s, a 0.8 s red-line telegraph toward where the
     // keeper stands, then the fissure fires along that locked line.
     wolf.firelineT -= dt;
@@ -1580,6 +1582,16 @@ export function createWorld(seed) {
       wolf.fireDirY = (state.player.y - wolf.y) / d;
       wolf.fireLockX = state.player.x;
       wolf.fireLockY = state.player.y;
+      return 0;
+    }
+    // Sweep: inside 130 px, every 3 s, a 0.8 s red-arc telegraph first.
+    if (wolf.sweepT > 0) wolf.sweepT -= dt;
+    if (dp <= W.sweepRange && wolf.sweepT <= 0) {
+      wolf.mode = 'sweep';
+      wolf.sweepTelegraph = W.sweepTelegraph;
+      const d = dp || 1;
+      wolf.sweepDirX = (state.player.x - wolf.x) / d;
+      wolf.sweepDirY = (state.player.y - wolf.y) / d;
       return 0;
     }
     // Chase: straight at the keeper, fire and trees be damned, like the Alpha.

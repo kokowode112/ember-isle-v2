@@ -456,7 +456,7 @@ function stageNight(world, state) {
   // Batch 5: the Hollow Warden looms at the edge of the light, mid-fight —
   // its broken sword raised, chest flame burning, boss bar up.
   state.wolves.push({
-    id: 901, kind: 'warden', x: px + 120, y: py - 150, hp: 420, maxHp: 600,
+    id: 901, kind: 'warden', x: px + 120, y: py - 150, hp: 840, maxHp: 1200,
     mode: 'chase', stareT: 0, wave: false, tamed: false, biteT: 0, attackT: 0,
     fleeT: 0, aggro: true, wanderX: px + 120, wanderY: py - 150, wanderT: 0,
     enraged: false, summonStage: 1, summonT: 0, sweepT: 0, sweepTelegraph: 0,

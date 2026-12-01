@@ -4039,7 +4039,11 @@ export function createRenderer(canvas) {
     const x = (W - w) / 2;
     for (let i = 0; i < bosses.length; i += 1) {
       const b = bosses[i];
-      const y = 530 - i * 30;
+      // 44 px apart, not 30: a 24 px panel with its 12 px name drawn
+      // ending at y - 6 needs a gap of 42+, or the lower bar's name
+      // hides behind the upper bar's panel when both bosses are active
+      // (night 3+). 38 px still clipped the glyph tops.
+      const y = 530 - i * 44;
       const hp = num(b.w.hp, 0);
       const maxHp = M.max(1, num(b.w.maxHp, 1));
       panel(x, y, w, 24, 'rgba(12, 15, 24, 0.9)');
@@ -4334,7 +4338,7 @@ export function createRenderer(canvas) {
       'pay more — and the Grey Alpha hunts from the second night.',
       'Press L for the full Goals list — each goal is +10, and the island throws a surprise at you about once a minute.',
       'WASD move · Shift sprint · Click chop / fight · E eat · C cook by the fire · 1 campfire · 2 shelter · 3 bench',
-      '4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap · Q feed Ember · F befriend wolf · L goals · I pack · M map · N mute · P pause',
+      '4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap · Q feed Ember · F befriend wolf · L goals · T talents · I pack · M map · N mute · P pause',
     ];
     for (let i = 0; i < story.length; i += 1) {
       ctx.fillText(story[i], W / 2, y + 32 + i * 21);

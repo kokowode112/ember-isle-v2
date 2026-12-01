@@ -273,7 +273,11 @@ export const MONSTERS = {
    *  need it. Every 25% HP lost it summons 2 Mist Wisps (at most 4
    *  summoned wisps alive at once); below 30% HP it enrages. */
   warden: {
-    hp: 600,
+    hp: 1200, // Playtest round 1: 600 HP died to the plain Hatchet in ~6 s,
+    // before the first 10 s fire-line ever fired (900 HP still fell in
+    // 9.3 s at perfect DPS). 1200 HP puts a Hatchet fight at ~12 s of
+    // perfect DPS, ~18-20 s with dodging, so the fire-line, the summons
+    // and the enrage all get to matter; the Blade still ends it faster.
     speed: 150, // enraged: 210
     enragedSpeed: 210,
     enrageAt: 0.3, // below 30% HP

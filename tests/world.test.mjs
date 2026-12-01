@@ -2270,8 +2270,8 @@ test('hollow warden: spawns dormant at its fixed Deep Isle point on night 3, wak
   const warden = state.wolves.find((w) => w.kind === 'warden');
   assert.ok(warden, 'the Warden should spawn on night 3');
   assert.equal(warden.mode, 'dormant');
-  assert.equal(warden.hp, 600);
-  assert.equal(warden.maxHp, 600);
+  assert.equal(warden.hp, 1200);
+  assert.equal(warden.maxHp, 1200);
   assert.equal(Math.round(warden.x), 2100);
   assert.equal(Math.round(warden.y), 1820);
   // Far away it stays asleep.
@@ -2308,18 +2308,18 @@ test('hollow warden: summons 2 wisps at 75/50/25% HP capped at 4 alive, enrages 
   state.meters.health = 100;
   const warden = world.spawnWolf('warden', state.player.x + 200, state.player.y, { mode: 'chase' });
   // 75% HP: 2 wisps answer the call.
-  warden.hp = 450;
+  warden.hp = 900;
   stepSeconds(world, 0.2);
   let wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
   assert.equal(wisps.length, 2, '75% HP summons 2 wisps');
   assert.equal(warden.summonStage, 1);
   // 50% HP: 2 more — the cap is 4 summoned wisps alive.
-  warden.hp = 300;
+  warden.hp = 600;
   stepSeconds(world, 0.2);
   wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
   assert.equal(wisps.length, 4, '50% HP summons 2 more, up to the cap of 4');
   // 25% HP: the cap holds, no fifth wisp.
-  warden.hp = 150;
+  warden.hp = 300;
   stepSeconds(world, 0.2);
   wisps = state.wolves.filter((w) => w.kind === 'wisp' && w.summoned);
   assert.equal(wisps.length, 4, '25% HP summons nothing past the cap of 4');
@@ -2371,6 +2371,69 @@ test('hollow warden: a keeper who steps off the fire-line dodges it, and fleeing
   stepSeconds(world, 12);
   assert.equal(warden.mode, 'dormant', 'home again, the Warden sleeps');
   assert.equal(state.wardenActive, false);
+});
+
+test("hollow warden: the sweep lands on a keeper standing on the Warden's own tile (playtest round 1)", () => {
+  const world = createWorld(226);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0; // no health regen to mask the damage numbers
+  state.meters.health = 100;
+  // The Warden chases onto the keeper's tile (no standoff), so the sweep
+  // used to whiff forever at point-blank: its arc check skipped d ~ 0.
+  const warden = world.spawnWolf('warden', state.player.x, state.player.y, { mode: 'chase' });
+  warden.sweepT = 0;
+  warden.sweepTelegraph = 0;
+  stepSeconds(world, 0.05);
+  assert.equal(warden.mode, 'sweep', 'on top of the keeper the Warden still winds up a sweep');
+  stepSeconds(world, 1);
+  assert.equal(state.meters.health, 85, 'the sweep lands 15 even at distance 0');
+});
+
+test('hollow warden: 1200 HP — a Hatchet fight lasts past the first 10 s fire-line and stays winnable (playtest round 1)', () => {
+  const world = createWorld(227);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.meters.sanity = 0; // no health regen to mask the damage numbers
+  state.meters.health = 100;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ wood: 6, stone: 4 });
+  assert.equal(world.tryCraft('hatchet').result, 'crafted');
+  const warden = world.spawnWolf('warden', state.player.x + 100, state.player.y, { mode: 'chase' });
+  // Dodge-bot: attack in range, step back while a sweep is telegraphed;
+  // summoned wisps are cleared so only the Warden's own attacks count.
+  let killT = null;
+  let sawFireline = false;
+  for (let i = 0; i < 60 * 30; i += 1) {
+    const wd = state.wolves.find((w) => w.kind === 'warden');
+    if (!wd) { killT = i / 60; break; }
+    if (wd.mode === 'fireline') sawFireline = true;
+    state.wolves = state.wolves.filter((w) => w.kind === 'warden');
+    const d = Math.hypot(state.player.x - wd.x, state.player.y - wd.y);
+    let mx = 0;
+    let my = 0;
+    if (wd.sweepTelegraph > 0 && d < 160) {
+      const dd = Math.hypot(state.player.x - wd.x, state.player.y - wd.y) || 1;
+      mx = (state.player.x - wd.x) / dd;
+      my = (state.player.y - wd.y) / dd;
+    } else if (d > 120) {
+      const dd = Math.hypot(wd.x - state.player.x, wd.y - state.player.y) || 1;
+      mx = (wd.x - state.player.x) / dd;
+      my = (wd.y - state.player.y) / dd;
+    }
+    world.step(1 / 60, { x: mx, y: my, sprint: false }, false);
+    if (d <= 140) world.clickAt(wd.x, wd.y);
+    if (state.outcome) break;
+  }
+  assert.ok(killT !== null, 'the Warden dies to the Hatchet');
+  assert.ok(killT > 10, `the fight lasts past the first fire-line (killed at ${killT}s)`);
+  assert.ok(killT < 30, `the fight stays winnable (killed at ${killT}s)`);
+  assert.ok(sawFireline, 'the 10 s fire-line fires at least once during the fight');
+  assert.equal(state.outcome, null, 'the dodging keeper survives the fight');
+  assert.ok(state.meters.health > 0, `the keeper comes out alive (hp ${state.meters.health})`);
 });
 
 test('hollow warden: drops 1 Heart + 3 wisp-lights + 50 score + 1 talent point', () => {
