@@ -105,6 +105,10 @@ function phaseOf(t) {
 
 export function createWorld(seed) {
   let rng = createRandom(seed);
+  // Particles draw from their own seeded stream, so a burst never
+  // steals a draw from the gameplay RNG (wolf spawns, events, loot all
+  // keep the exact sequence they had before particles existed).
+  const prng = createRandom((seed ^ 0x9e3779b9) >>> 0);
   let nextWolfId = 1;
 
   const state = {};
@@ -191,7 +195,7 @@ export function createWorld(seed) {
       night: false,
       nightsSurvived: 0,
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
-      player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false, kbVX: 0, kbVY: 0, kbT: 0 },
+      player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false, kbVX: 0, kbVY: 0, kbT: 0, stepT: 0 },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
       inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0, fish: 0, eel: 0, koi: 0, pearl: 0 },
       tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false, rod: false },
@@ -289,6 +293,32 @@ export function createWorld(seed) {
     if (state.floaters.length > 12) state.floaters.shift();
   }
 
+  /** A burst of particles at (x, y, z): the game's feedback language —
+   *  gather chips, hit sparks, footstep dust, splashes, hearts, smoke.
+   *  Particles are visual only (they never change the sim) and die on
+   *  their own: step() decays them, so a burst can never leak into a
+   *  permanent smear (the old bow-shot spark had no decay and rendered
+   *  forever). opts: speed (outward), up (initial rise), life, size,
+   *  color, grav (downward pull per second; negative = buoyant). */
+  function burst(x, y, z, kind, n, opts) {
+    const o = opts || {};
+    const speed = o.speed === undefined ? 60 : o.speed;
+    const up = o.up === undefined ? 60 : o.up;
+    const life = o.life === undefined ? 0.5 : o.life;
+    const grav = o.grav === undefined ? 160 : o.grav;
+    for (let i = 0; i < n; i += 1) {
+      const a = prng() * Math.PI * 2;
+      const v = speed * (0.4 + prng() * 0.8);
+      const lt = life * (0.7 + prng() * 0.6);
+      state.particles.push({
+        x: x + (prng() - 0.5) * 8, y: y + (prng() - 0.5) * 8, z: z + prng() * 6,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5, vz: prng() * up,
+        kind, life: lt, maxLife: lt, size: o.size || 3, color: o.color || null, grav,
+      });
+    }
+    if (state.particles.length > 140) state.particles.splice(0, state.particles.length - 140);
+  }
+
   function addScore(amount, x, y) {
     state.score += amount;
     if (x !== undefined) pushFloater(x, y, `+${amount}`);
@@ -301,6 +331,9 @@ export function createWorld(seed) {
     state.talentPoints += 1; // every goal pays a talent point
     addScore(10, state.player.x, state.player.y - 30);
     pushToast(`Goal — ${goal.label}  +10`, 'goal');
+    // A goal pays off in gold at the keeper — the skill glow for a
+    // finished step, not just a line of text.
+    burst(state.player.x, state.player.y, 34, 'spark', 8, { color: '#f2c94c', speed: 80, up: 90 });
     return EVENT_GOAL;
   }
 
@@ -338,6 +371,9 @@ export function createWorld(seed) {
       state.meters.health = clamp(state.meters.health + def.maxHp, 0, state.maxHp);
     }
     pushToast(`${def.name} learned!`, 'goal');
+    // Learning a talent flares green around the keeper — the talent
+    // itself is the light show, not just a panel row changing colour.
+    burst(state.player.x, state.player.y, 34, 'spark', 10, { color: '#63c74d', speed: 80, up: 90 });
     return { result: 'bought', events: 0 };
   }
 
@@ -584,6 +620,9 @@ export function createWorld(seed) {
     state.player.hitFlash = 1;
     state.meters.health -= amount;
     state.shake = 7;
+    // The hit itself bursts red at the keeper — the flash alone reads
+    // as a blink; the burst reads as an impact.
+    burst(state.player.x, state.player.y, 22, 'spark', 5, { color: '#ff6a5e', speed: 70 });
     if (state.meters.health > 0) return EVENT_HIT;
     // Lethal hit: Last Stand spends itself.
     if (spendLastStand(true)) return EVENT_HIT;
@@ -611,6 +650,9 @@ export function createWorld(seed) {
   function killWolf(wolf) {
     const index = state.wolves.indexOf(wolf);
     if (index >= 0) state.wolves.splice(index, 1);
+    // A kill bursts apart in its own colour — gold for the pack, red
+    // for the Alpha, violet for the Warden.
+    burst(wolf.x, wolf.y, 16, 'spark', 8, { color: wolf.kind === 'alpha' ? '#e5534b' : wolf.kind === 'warden' ? '#b678e0' : '#f2c94c', speed: 80 });
     if (wolf.kind === 'alpha') {
       state.alphaDrivenOff = true;
       state.inventory.pelt += 1;
@@ -1855,6 +1897,11 @@ export function createWorld(seed) {
     state.meters.stamina = clamp(state.meters.stamina - PLAYER.gatherStamina, 0, METERS.max);
     state.player.gatherT = PLAYER.gatherCooldown;
     state.player.chopAnim = 1;
+    // The gather itself drops matter: leaves off a tree or bush, chips
+    // off rock and crystal — the node visibly gives something up.
+    const leafy = node.kind === 'tree' || node.kind === 'bush' || node.kind === 'herb';
+    const chipColor = node.kind === 'tree' ? '#7a5230' : node.kind === 'rock' ? '#8b93a3' : node.kind === 'crystal' ? '#8a5a9e' : '#79d95f';
+    burst(node.x, node.y, 26, leafy ? 'leaf' : 'chip', 6, { color: chipColor, speed: 55 });
 
     // Streak: gather again within 10 s; every 3rd pays +5.
     if (state.elapsed - state.lastGatherAt <= GATHER.streakWindow) state.streak += 1;
@@ -1919,6 +1966,8 @@ export function createWorld(seed) {
   function readStone(stone) {
     if (state.meters.ember < BUILD.emberToReadStone) return { result: 'too-dim', events: 0 };
     stone.read = true;
+    // The rune flares teal as it is read — the stone answers.
+    burst(stone.x, stone.y, 34, 'spark', 8, { color: '#8ff5e0', speed: 70, up: 90 });
     state.stonesRead += 1;
     state.talentPoints += 1; // every memory stone pays a talent point
     // Master Keeper (G4): a stone pays an extra talent point (2 per stone).
@@ -1988,8 +2037,10 @@ export function createWorld(seed) {
       wolf.x += ((wolf.x - state.player.x) / d) * 12;
       wolf.y += ((wolf.y - state.player.y) / d) * 12;
     }
-    // A brief arrow streak so the shot reads on screen.
-    state.particles.push({ x: wolf.x, y: wolf.y, z: 14, kind: 'spark', life: 0.25, maxLife: 0.25, size: 3, color: '#f2c94c' });
+    // A brief arrow streak so the shot reads on screen — a real burst
+    // this time, with a life that step() decays (the old single spark
+    // never decayed and rendered at the hit point forever).
+    burst(wolf.x, wolf.y, 14, 'spark', 4, { color: '#f2c94c', speed: 70, life: 0.25 });
     if (wolf.hp <= 0) return { result: wolf.kind === 'alpha' ? 'killed-alpha' : 'killed', events: killWolf(wolf) };
     maybeShell(wolf);
     return { result: 'shot', events: 0 };
@@ -2170,6 +2221,10 @@ export function createWorld(seed) {
     // A new farm starts empty and grows its first crop over a minute.
     if (kind === 'farm') { structure.berries = 0; structure.t = 0; }
     state.structures.push(structure);
+    // A new build lands with a puff of dust and a few sparks — placing
+    // a structure should feel like raising it, not like it appearing.
+    burst(structure.x, structure.y, 8, 'smoke', 6, { color: '#9aa0ae', speed: 25, up: 35, life: 0.9, size: 4, grav: -30 });
+    burst(structure.x, structure.y, 14, 'spark', 4, { color: '#f2c94c', speed: 60 });
     let events = 0;
     if (kind === 'campfire') {
       events |= completeGoal('campfire');
@@ -2435,7 +2490,23 @@ export function createWorld(seed) {
     return { result: 'need-berries', events: 0 };
   }
 
+  /** Feed the Ember — one wrapper so every fuel path (wood, shard,
+   *  resin, glowdust, wisp, shroom, fish…) flares the same ember burst
+   *  at the nearest lit fire (or at the keeper, with no fire yet). */
   function feedEmber() {
+    const r = feedEmberInner();
+    if (r.result === 'fed') {
+      let bx = state.player.x;
+      let by = state.player.y;
+      for (const s of state.structures) {
+        if (s.lit && (s.kind === 'campfire' || s.kind === 'signal')) { bx = s.x; by = s.y; break; }
+      }
+      burst(bx, by, 24, 'spark', 8, { color: '#ffb347', speed: 70, up: 110 });
+    }
+    return r;
+  }
+
+  function feedEmberInner() {
     if (state.inventory.wood >= 1) {
       state.inventory.wood -= 1;
       state.meters.ember = clamp(state.meters.ember + METERS.feedEmber, 0, METERS.max);
@@ -2523,6 +2594,8 @@ export function createWorld(seed) {
     wolf.state = 'chase';
     wolf.wave = false;
     state.friends += 1;
+    // Hearts rise off the new friend — befriending should look warm.
+    burst(wolf.x, wolf.y, 24, 'heart', 5, { color: '#f28ba0', speed: 30, up: 50, grav: -20 });
     let events = 0;
     if (!state.discoveredFriend) {
       state.discoveredFriend = true;
@@ -2590,6 +2663,8 @@ export function createWorld(seed) {
       t: 0,
       biteT: FISHING.biteMin + rng() * (FISHING.biteMax - FISHING.biteMin),
     };
+    // The cast lands with a splash — the line has a visible arrival.
+    burst(state.fishing.x, state.fishing.y, 4, 'splash', 6, { color: '#bfe3ff', speed: 50, up: 70 });
     pushToast('Line cast — wait for a bite…', 'info');
     return { result: 'cast', events: 0 };
   }
@@ -2606,6 +2681,8 @@ export function createWorld(seed) {
       return { result: 'too-early', events: 0 };
     }
     state.fishing = null;
+    // The catch breaks the surface — a bigger splash than the cast.
+    burst(f.x, f.y, 4, 'splash', 10, { color: '#bfe3ff', speed: 70, up: 90 });
     const roll = rng();
     const deep = zoneAt(state.player.x, state.player.y) === 'deep';
     const night = state.phase === 'night' || state.phase === 'dusk';
@@ -2799,6 +2876,23 @@ export function createWorld(seed) {
       if (state.floaters[i].life <= 0) state.floaters.splice(i, 1);
     }
 
+    // Particles live and die here: life ticks down, velocity carries
+    // them, gravity pulls the rise back to the ground (buoyant kinds —
+    // dust, smoke — rise instead), and the dead are removed. Without
+    // this loop a burst would render at full strength forever.
+    for (let i = state.particles.length - 1; i >= 0; i -= 1) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { state.particles.splice(i, 1); continue; }
+      p.x += (p.vx || 0) * dt;
+      p.y += (p.vy || 0) * dt;
+      if (p.vz !== undefined) {
+        p.vz -= (p.grav || 0) * dt;
+        p.z = Math.max(0, (p.z || 0) + p.vz * dt);
+        if (p.z === 0) p.vz = 0;
+      }
+    }
+
     // A stagger timer ticks down first: while it runs the keeper is
     // knocked around and no movement key answers.
     if (player.kbT > 0) player.kbT = Math.max(0, player.kbT - dt);
@@ -2818,6 +2912,13 @@ export function createWorld(seed) {
         player.x = ISLAND.centre + (player.x - ISLAND.centre) * scale;
         player.y = ISLAND.centre + (player.y - ISLAND.centre) * scale;
       }
+      // Footstep dust: a small puff at the keeper's feet every step
+      // (faster while sprinting), so walking reads as walking.
+      player.stepT -= dt;
+      if (player.stepT <= 0) {
+        player.stepT = sprinting ? 0.16 : 0.28;
+        burst(player.x, player.y, 2, 'dust', 1, { speed: 12, up: 10, life: 0.5, size: 2, color: '#cfc8b8', grav: -25 });
+      }
     } else {
       player.sprinting = false;
     }
@@ -2830,6 +2931,12 @@ export function createWorld(seed) {
       player.kbVX *= decay;
       player.kbVY *= decay;
       if (Math.hypot(player.kbVX, player.kbVY) < 12) { player.kbVX = 0; player.kbVY = 0; }
+      // The slide kicks up dust too — a heavy hit should look heavy.
+      player.stepT -= dt;
+      if (player.stepT <= 0) {
+        player.stepT = 0.1;
+        burst(player.x, player.y, 2, 'dust', 1, { speed: 20, up: 8, life: 0.4, size: 2, color: '#cfc8b8', grav: -25 });
+      }
       const dCentre = dist(player.x, player.y, ISLAND.centre, ISLAND.centre);
       if (dCentre > ISLAND.edge) {
         const scale = ISLAND.edge / dCentre;

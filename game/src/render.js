@@ -1642,7 +1642,56 @@ export function createRenderer(canvas) {
       rect(-6, -17, 10, 2);
       ctx.restore();
     }
+    // A fishing rod in the right hand while a line is out (no hatchet
+    // then — the keeper is fishing, not fighting).
+    const fishing = state && typeof state.fishing === 'object' && state.fishing !== null ? state.fishing : null;
+    if (fishing && chop <= 0) {
+      ctx.save();
+      ctx.translate(10, -20);
+      ctx.rotate(-0.9);
+      fill('#7a5230');
+      rect(-1, -26, 2, 26);
+      fill('#a8763e');
+      rect(-1, -26, 2, 6);
+      ctx.restore();
+    }
     ctx.restore();
+    // The swing itself: a pale crescent that sweeps with the chop, so
+    // an attack reads as a cut, not just a raised arm.
+    if (chop > 0) {
+      const prog = 1 - chop; // 0 at the start of the swing, 1 at the end
+      const a0 = -2.3 + prog * 1.5;
+      const a1 = a0 + 0.9;
+      ctx.save();
+      ctx.globalAlpha = chop * 0.75;
+      ctx.strokeStyle = '#fdf3c8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      if (flip > 0) ctx.arc(sx + 6, y - 22, 32, a0, a1);
+      else ctx.arc(sx - 6, y - 22, 32, M.PI - a1, M.PI - a0);
+      ctx.stroke();
+      ctx.strokeStyle = '#f2c94c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (flip > 0) ctx.arc(sx + 6, y - 22, 32, a0, a1);
+      else ctx.arc(sx - 6, y - 22, 32, M.PI - a1, M.PI - a0);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // The fishing line: a faint thread from the rod tip to the bobber,
+    // so the cast visibly connects the keeper to the water.
+    if (fishing) {
+      const bs = worldToScreen(num(fishing.x, 0), num(fishing.y, 0));
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = '#eef1f5';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx + flip * 12, y - 40);
+      ctx.lineTo(bs.x, bs.y - 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (flash > 0) {
       ctx.globalAlpha = flash * 0.6;
       fill('#ffffff');
@@ -1680,10 +1729,14 @@ export function createRenderer(canvas) {
     const wstate = wolf.mode || wolf.state || 'wander';
     const moving = wstate === 'chase' || wstate === 'wander';
     const trot = moving ? M.sin(clock * 12 + sx * 0.1) * 4 : 0;
+    // The bite itself: a short forward lunge in the moment the bite
+    // lands (biteT just reset from its 1.3 s cooldown), so a bite reads
+    // as a bite, not a touch.
+    const lunging = wstate === 'chase' && (wolf.biteT || 0) > 1.05;
     groundShadow(sx, sy, alpha ? 24 : 16);
     ctx.save();
-    ctx.translate(sx, sy - (moving ? M.abs(trot) * 0.4 : 0));
-    ctx.scale(flip * scale, scale);
+    ctx.translate(sx + (lunging ? flip * 5 : 0), sy - (moving ? M.abs(trot) * 0.4 : 0));
+    ctx.scale(flip * scale * (lunging ? 1.12 : 1), scale * (lunging ? 0.94 : 1));
     const fur = alpha ? '#2b2530' : tamed ? '#5a5f6e' : '#6e7686';
     const furDark = alpha ? '#17121a' : '#4a5060';
     const furLight = alpha ? '#54455e' : '#9aa2b2';
@@ -3702,6 +3755,26 @@ export function createRenderer(canvas) {
       ctx.globalAlpha = clamp01(life * 1.4);
       fill(p.color || '#79d95f');
       rect(s.x - 1, y - 1, 3, 2);
+    } else if (kind === 'chip') {
+      // A hard chip off wood or stone: a small flat shard, no glow.
+      ctx.globalAlpha = clamp01(life * 1.5);
+      fill(p.color || '#7a5230');
+      rect(s.x - 2, y - 1, 4, 2);
+      rect(s.x - 1, y - 2, 2, 1);
+    } else if (kind === 'splash') {
+      // A water droplet: pale blue with a white tip, arcing up.
+      ctx.globalAlpha = clamp01(life * 1.5);
+      fill(p.color || '#bfe3ff');
+      rect(s.x - 1, y - 3, 2, 4);
+      fill('#ffffff');
+      rect(s.x - 1, y - 3, 1, 2);
+    } else if (kind === 'dust') {
+      // Footstep dust: soft, pale, widening as it fades.
+      ctx.globalAlpha = life * 0.3;
+      fill(p.color || '#cfc8b8');
+      ctx.beginPath();
+      ctx.arc(s.x, y, size * (1.8 - life * 0.8), 0, M.PI * 2);
+      ctx.fill();
     } else {
       ctx.globalAlpha = clamp01(life * 1.5);
       fill(p.color || '#ffb347');

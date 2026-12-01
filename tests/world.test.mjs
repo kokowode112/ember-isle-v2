@@ -3338,3 +3338,79 @@ test('knockback: a boar charge that connects shoves the keeper back and staggers
   assert.equal(Math.round(s2.player.x), Math.round(px2), 'a plated keeper is not shoved');
   assert.equal(s2.player.kbT, 0, 'a plated keeper is never staggered by a charge');
 });
+
+test('particles: a gather burst decays and vanishes — no permanent smear (the old bow spark leaked)', () => {
+  const world = createWorld(7);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const tree = nearestNodeOf(state, 'tree');
+  assert.equal(world.tryGatherAt(tree.x, tree.y).result, 'gathered');
+  assert.ok(state.particles.some((p) => p.kind === 'leaf'), 'gathering a tree drops leaves');
+  stepSeconds(world, 2);
+  assert.equal(state.particles.length, 0, 'every particle decays away within 2 s');
+});
+
+test('particles: rock chips, footstep dust, feed burst, build puff', () => {
+  const world = createWorld(7);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const rock = nearestNodeOf(state, 'rock');
+  stepSeconds(world, 0.5); // clear any cooldown
+  assert.equal(world.tryGatherAt(rock.x, rock.y).result, 'gathered');
+  assert.ok(state.particles.some((p) => p.kind === 'chip'), 'mining a rock drops chips');
+  stepSeconds(world, 2);
+  assert.equal(state.particles.length, 0);
+  // Walking kicks up dust at the keeper's feet.
+  let maxDust = 0;
+  for (let i = 0; i < 30; i += 1) {
+    world.step(STEP, { x: 1, y: 0, sprint: false }, false);
+    maxDust = Math.max(maxDust, state.particles.filter((p) => p.kind === 'dust').length);
+  }
+  assert.ok(maxDust > 0, 'walking leaves footstep dust');
+  // Feeding the Ember flares gold at the fire.
+  state.inventory.wood = 3;
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.ok(state.particles.some((p) => p.kind === 'spark' && p.color === '#ffb347'), 'feeding the Ember bursts gold');
+  // Building lands with smoke and sparks.
+  state.inventory.wood = 20;
+  state.inventory.stone = 10;
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  assert.ok(state.particles.some((p) => p.kind === 'smoke'), 'a new build puffs smoke');
+  assert.ok(state.particles.some((p) => p.kind === 'spark'), 'a new build throws sparks');
+});
+
+test('particles: befriending raises hearts, casting splashes, talents flare green', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const px = state.player.x;
+  const py = state.player.y;
+  world.spawnWolf('wolf', px + 60, py, { mode: 'wander' });
+  state.inventory.berries = 2;
+  assert.equal(world.befriendWolf().result, 'befriended');
+  assert.ok(state.particles.some((p) => p.kind === 'heart'), 'befriending raises hearts');
+  world.stageGive({ rod: 1 });
+  state.tools.rod = true;
+  state.player.x = SPAWN.x - 100;
+  state.player.y = SPAWN.y;
+  assert.equal(world.castOrReel().result, 'cast');
+  assert.ok(state.particles.some((p) => p.kind === 'splash'), 'casting lands with a splash');
+  state.talentPoints = 1;
+  assert.equal(world.buyTalent('hardy').result, 'bought');
+  assert.ok(state.particles.some((p) => p.kind === 'spark' && p.color === '#63c74d'), 'learning a talent flares green');
+});
+
+test('particles: reading a stone flares teal, a finished goal flares gold', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const stone = state.stones[0];
+  state.player.x = stone.x - 20;
+  state.player.y = stone.y;
+  assert.equal(world.clickAt(stone.x, stone.y).result, 'read');
+  assert.ok(state.particles.some((p) => p.kind === 'spark' && p.color === '#8ff5e0'), 'reading a stone flares teal');
+  state.inventory.wood = 20;
+  state.inventory.stone = 10;
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  assert.ok(state.particles.some((p) => p.kind === 'spark' && p.color === '#f2c94c'), 'a finished goal flares gold');
+});
