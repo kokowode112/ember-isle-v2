@@ -3414,3 +3414,40 @@ test('particles: reading a stone flares teal, a finished goal flares gold', () =
   assert.equal(world.tryBuild('campfire').result, 'built');
   assert.ok(state.particles.some((p) => p.kind === 'spark' && p.color === '#f2c94c'), 'a finished goal flares gold');
 });
+
+test('shake: a boss going down shakes the screen', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const px = state.player.x;
+  const py = state.player.y;
+  const alpha = world.spawnWolf('alpha', px + 60, py, { mode: 'wander' });
+  alpha.hp = 1;
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  assert.equal(world.clickAt(alpha.x, alpha.y).result, 'killed-alpha');
+  assert.equal(state.alphaDrivenOff, true);
+  assert.ok(state.shake >= 5, `killing the Alpha should shake the screen, shake=${state.shake}`);
+});
+
+test('shake + flare: Last Stand bursts gold and shakes hard', () => {
+  const world = createWorld(1);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  const px = state.player.x;
+  const py = state.player.y;
+  state.meters.health = 5;
+  const wolf = world.spawnWolf('wolf', px + 50, py, { mode: 'chase', wave: true });
+  wolf.biteT = 0;
+  let maxShake = 0;
+  let maxParticles = 0;
+  for (let i = 0; i < 20; i += 1) {
+    world.step(STEP, IDLE, false);
+    maxShake = Math.max(maxShake, state.shake);
+    maxParticles = Math.max(maxParticles, state.particles.length);
+  }
+  assert.equal(state.lastStandUsed, true, 'the lethal bite should trigger Last Stand');
+  assert.ok(state.meters.health >= 20, `Last Stand leaves the keeper at 20 health (regen may lift it), got ${state.meters.health}`);
+  assert.ok(maxShake >= 8, `Last Stand should shake hard, max shake=${maxShake}`);
+  assert.ok(maxParticles > 0, 'Last Stand should flare gold particles');
+});

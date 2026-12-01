@@ -700,7 +700,7 @@ export function createRenderer(canvas) {
     const sp = species || (zone === 'wildwood' ? 'pine' : zone === 'deep' ? 'deadwood' : 'broadleaf');
     if (sp === 'deadwood') {
       groundShadow(sx, sy, 20);
-      const sway = M.sin(clock * 0.9 + sx * 0.05) * 1.5;
+      const sway = M.sin(clock * 0.9 + sx * 0.05) * 2.5;
       const cx = sx + sway;
       fill('#241a2e');
       rect(sx - 4, sy - 34, 8, 34);
@@ -729,7 +729,7 @@ export function createRenderer(canvas) {
       return;
     }
     groundShadow(sx, sy, 22);
-    const sway = M.sin(clock * 0.9 + sx * 0.05) * 1.5;
+    const sway = M.sin(clock * 0.9 + sx * 0.05) * 2.5;
     const cx = sx + sway;
     const greens = zone === 'deep'
       ? ['#1d5c46', '#2a7a58', '#4db380']
@@ -877,6 +877,11 @@ export function createRenderer(canvas) {
 
   function drawBush(sx, sy, variant) {
     groundShadow(sx, sy, 15);
+    // Bushes sway too, gently, pivoting at their roots.
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(M.sin(clock * 1.1 + sx * 0.07) * 0.02);
+    ctx.translate(-sx, -sy);
     const outline = '#12260f';
     const blobs = [[-9, -8, 10], [9, -9, 11], [0, -15, 12], [-3, -7, 9], [6, -7, 8]];
     canopyOutline(sx, sy, blobs, outline);
@@ -899,6 +904,7 @@ export function createRenderer(canvas) {
       fill('#f28ba0');
       rect(sx + b[0] - 1, sy + b[1] - 1, 2, 2);
     }
+    ctx.restore();
   }
 
   /** Meadow herb bush: low green tufts with tiny pink / yellow flowers. */
@@ -1438,6 +1444,9 @@ export function createRenderer(canvas) {
     const hair = '#3a2a1a';
     ctx.save();
     ctx.translate(sx, y);
+    // A hit shoves the keeper back a step: the flash doubles as the
+    // recoil — the body answers the blow instead of just blinking.
+    if (flash > 0) ctx.translate(-flip * flash * 3, 0);
     ctx.scale(flip * 1.4, 1.4);
     // Legs: trousers, two legs swinging with the step, boots below.
     const f1 = moving ? stepPhase * 3 : 0;
@@ -1646,9 +1655,11 @@ export function createRenderer(canvas) {
     // then — the keeper is fishing, not fighting).
     const fishing = state && typeof state.fishing === 'object' && state.fishing !== null ? state.fishing : null;
     if (fishing && chop <= 0) {
+      // On a bite the rod bends back — the fish is on.
+      const bite = fishing.state === 'bite';
       ctx.save();
       ctx.translate(10, -20);
-      ctx.rotate(-0.9);
+      ctx.rotate(bite ? -1.25 : -0.9);
       fill('#7a5230');
       rect(-1, -26, 2, 26);
       fill('#a8763e');
@@ -1683,7 +1694,8 @@ export function createRenderer(canvas) {
     if (fishing) {
       const bs = worldToScreen(num(fishing.x, 0), num(fishing.y, 0));
       ctx.save();
-      ctx.globalAlpha = 0.55;
+      // Taut and bright on a bite, faint while waiting.
+      ctx.globalAlpha = fishing.state === 'bite' ? 0.9 : 0.55;
       ctx.strokeStyle = '#eef1f5';
       ctx.lineWidth = 1;
       ctx.beginPath();

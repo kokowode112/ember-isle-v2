@@ -591,6 +591,10 @@ export function createWorld(seed) {
     state.lastStandUses += 1;
     state.lastStandUsed = true;
     state.meters.health = WOLF.lastStandHealth;
+    // Last Stand flares: a gold burst around the keeper and a hard
+    // shake — the Ember itself throws the wolves back.
+    burst(state.player.x, state.player.y, 30, 'spark', 12, { color: '#ffb347', speed: 110, up: 120 });
+    state.shake = Math.max(state.shake, 8);
     if (withKnockback) {
       for (const w of state.wolves) {
         if (w.tamed) continue;
@@ -653,6 +657,8 @@ export function createWorld(seed) {
     // A kill bursts apart in its own colour — gold for the pack, red
     // for the Alpha, violet for the Warden.
     burst(wolf.x, wolf.y, 16, 'spark', 8, { color: wolf.kind === 'alpha' ? '#e5534b' : wolf.kind === 'warden' ? '#b678e0' : '#f2c94c', speed: 80 });
+    // A boss going down shakes the screen — the island feels it.
+    if (wolf.kind === 'alpha' || wolf.kind === 'warden') state.shake = Math.max(state.shake, 5);
     if (wolf.kind === 'alpha') {
       state.alphaDrivenOff = true;
       state.inventory.pelt += 1;
