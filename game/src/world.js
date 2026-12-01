@@ -284,8 +284,8 @@ export function createWorld(seed) {
   }
 
   // -- small helpers --
-  function pushToast(text, kind) {
-    state.toasts.unshift({ text, kind: kind || 'info', t: 0, dur: 5 });
+  function pushToast(text, kind, now) {
+    state.toasts.unshift({ text, kind: kind || 'info', t: 0, dur: 5, now });
     if (state.toasts.length > 5) state.toasts.length = 5;
   }
 
@@ -2882,7 +2882,7 @@ export function createWorld(seed) {
     // First-frame pointer to the nearest tree.
     if (!harmless && !state.discoveredGather && !state.tutToast && state.elapsed > 0) {
       state.tutToast = true;
-      pushToast('Click a tree to gather wood', 'info');
+      pushToast('Click a tree to gather wood', 'info', true);
     }
     for (let i = state.toasts.length - 1; i >= 0; i -= 1) {
       state.toasts[i].t += dt;

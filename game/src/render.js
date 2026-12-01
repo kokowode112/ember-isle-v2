@@ -5537,7 +5537,7 @@ export function createRenderer(canvas) {
     let b = state && typeof state.banner === 'object' && state.banner !== null ? state.banner : null;
     if ((!b || !b.text) && arr(state.toasts).length > 0) {
       const toast = arr(state.toasts)[0];
-      if (toast && toast.text && num(toast.t, 0) >= 2.2) b = { text: toast.text };
+      if (toast && toast.text && (num(toast.t, 0) >= 2.2 || toast.now)) b = { text: toast.text };
     }
     if (!b || !b.text) return;
     const t = num(b.t, 1);
@@ -5640,44 +5640,34 @@ export function createRenderer(canvas) {
     text('Space or click to continue', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
-  /** H / ? help overlay: the full control list. */
+  /** H / ? help overlay: the core controls + the 3-step starter quest. */
   function drawHelp(state) {
     const ui = state && typeof state.ui === 'object' && state.ui !== null ? state.ui : EMPTY_OBJ;
     if (!ui.help) return;
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 620; // 23 help lines now (5 story lines moved in from the title)
+    const h = 352; // 6 control lines + starter quest + one pointer line
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
     text('HOW TO PLAY', W / 2, y + 46, 28, '#f2c94c', 'center', true);
     const lines = [
-      'Feed your Ember wood (Q). By its light, read the five old stones and learn the way home.',
-      'Wolves hunt at night — fire keeps them back, or offer it berries (F) and it will fight beside you.',
-      'Read 3 memories, build the signal fire (Tab), and be rescued at dawn.',
-      'Build a workbench (Tab) and craft an Ember Hatchet (1) and a Thorn Cloak; deeper parts of the isle',
-      'pay more — and the Grey Alpha hunts from the second night.',
       'WASD / arrows — move · Shift — sprint · Click — gather, fight, read stones',
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
-      'Tab — build panel: campfire, shelter, bench, signal, watchtower, farm, fence, traps (click to place)',
-      '1-4 — weapons: Hatchet · Bow · Shiv · Blade (craft at the bench first) · 5 — Torch · 6 — eat berry · 7 — salve',
-      'F — befriend a nearby wolf (2 berries) · R — use a Healing Salve · Click a distant foe with the Bow to shoot (320 px)',
-      'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
-      'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
-      'U — Fishing Rod (bench: 4 wood + 3 fibre) · O — cast a line at the shore, reel in on the bite',
-      'Watchtower (build panel): stand by it to reveal fog and spot wolves within 800px on the map',
-      'Farm (build panel) regrows 3 berries / 60s — click a ripe farm to harvest · R-Trap (cap 2, 60 dmg) · Fence (cap 6, wolves keep 120px away)',
-      'Fish by day, Ember Eels by night, Golden Koi off the Deep Isle shore — cook them (C) or feed the Ember (Q).',
-      'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
-      'The Memory Compass points a gold arrow at the nearest unread stone (then the Warden).',
-      'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',
-      'M — large map (the world keeps running) · N — mute · H — this help · P / Esc — pause',
-      'A Nightwing is only hittable on the ground after its swoop.',
-      'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
-      'build the signal fire (Tab) and be rescued at dawn.',
+      'Tab — build: campfire, shelter, bench, signal, watchtower, farm, fence, traps',
+      '1-4 — weapons (craft at the bench first) · 5 — Torch · 6 — eat berry · 7 — salve',
+      'F — befriend a nearby wolf (2 berries) · R — use a Healing Salve',
+      'L — goals · I — pack · T — talents · M — map · N — mute · P / Esc — pause',
     ];
     for (let i = 0; i < lines.length; i += 1) text(lines[i], W / 2, y + 86 + i * 21, 15, '#c8d0dc', 'center');
+    const qy = y + 86 + lines.length * 21;
+    text('Your first steps:', W / 2, qy, 15, '#f2c94c', 'center', true);
+    for (let i = 0; i < STARTER_QUEST.length; i += 1) {
+      text(`${i + 1}. ${STARTER_QUEST[i].label}`, W / 2, qy + 21 + i * 21, 15, '#c8d0dc', 'center');
+    }
+    text('Fishing, crafting and the deep isle: the build panel (Tab) and goals (L) explain them as you go.',
+      W / 2, qy + 21 + STARTER_QUEST.length * 21 + 8, 13, '#8b93a3', 'center');
     text('H or any key to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
