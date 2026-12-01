@@ -46,7 +46,8 @@ function hash2(x, y, seed) {
 /** '8 wood · 5 stone' from a COSTS entry; '' when missing. */
 function costStr(c) {
   if (!c || typeof c !== 'object') return '';
-  return Object.keys(c).map((k) => `${c[k]} ${k}`).join(' · ');
+  const short = { glowdust: 'glow' }; // inventory calls it Glow too
+  return Object.keys(c).map((k) => `${c[k]} ${short[k] || k}`).join(' · ');
 }
 function afford(c, inv) {
   if (!c || typeof c !== 'object') return false;
@@ -111,6 +112,8 @@ function invOf(state) {
     glowdust: num(inv.glowdust, 0),
     root: num(inv.root, 0),
     spores: num(inv.spores, 0),
+    wisp: num(inv.wisp, 0),
+    wing: num(inv.wing, 0),
   };
 }
 
@@ -1004,6 +1007,12 @@ export function createRenderer(canvas) {
     groundShadow(sx, sy, 20);
     const y = sy - bob;
     const stepPhase = moving ? M.sin(clock * 10) : 0;
+    // The worn armour tints the cloak: the Mothwing Cloak is violet with a
+    // moth-glow trim, the Thorn Cloak the usual mid-teal.
+    const mothwing = state && state.armour === 'mothwing';
+    const cloakDark = mothwing ? '#3a2350' : '#16424e';
+    const cloakMid = mothwing ? '#6a4a8a' : '#2f6a72';
+    const cloakLight = mothwing ? '#b678e0' : '#4a97a0';
     ctx.save();
     ctx.translate(sx, y);
     ctx.scale(flip * 1.4, 1.4);
@@ -1013,7 +1022,7 @@ export function createRenderer(canvas) {
     rect(-6 + f1, -3, 5, 3);
     rect(1 + f2, -3, 5, 3);
     // Cloak: hooded, mid-teal, warm trim, dark outline.
-    fill('#16424e');
+    fill(cloakDark);
     ctx.beginPath();
     ctx.moveTo(-11, 0);
     ctx.lineTo(-8, -27);
@@ -1021,7 +1030,7 @@ export function createRenderer(canvas) {
     ctx.lineTo(11, 0);
     ctx.closePath();
     ctx.fill();
-    fill('#2f6a72');
+    fill(cloakMid);
     ctx.beginPath();
     ctx.moveTo(-9, 0);
     ctx.lineTo(-7, -26);
@@ -1029,7 +1038,7 @@ export function createRenderer(canvas) {
     ctx.lineTo(9, 0);
     ctx.closePath();
     ctx.fill();
-    fill('#4a97a0');
+    fill(cloakLight);
     ctx.beginPath();
     ctx.moveTo(-9, 0);
     ctx.lineTo(-7, -26);
@@ -1037,14 +1046,14 @@ export function createRenderer(canvas) {
     ctx.lineTo(-2, 0);
     ctx.closePath();
     ctx.fill();
-    fill('#16424e');
+    fill(cloakDark);
     rect(-7, -2, 2, 2);
     rect(1, -2, 2, 2);
     fill('#c8a24a');
     rect(-7, -11, 14, 2);
     rect(-1, -12, 3, 4);
     // Hood + face shadow + glowing eyes, front-facing idle.
-    fill('#16424e');
+    fill(cloakDark);
     ctx.beginPath();
     ctx.arc(0, -31, 9, 0, M.PI * 2);
     ctx.fill();
@@ -1723,6 +1732,251 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Mist Wisp: a pale-violet floating flame with no legs, a mist tail
+   *  and two white-glowing eyes. It bobs as it drifts, and its glow
+   *  brightens the nearer it is to draining the keeper. */
+  function drawWisp(sx, sy, wolf, dark, facing, flash) {
+    const bob = M.sin(clock * 3 + num(wolf.id, 0) * 1.3) * 3;
+    const flick = M.sin(clock * 9 + sx * 0.2) * 0.5 + M.sin(clock * 17 + sy * 0.3) * 0.5;
+    const fy = sy - 22 - bob;
+    // Mist tail: three fading violet wisps trailing below the flame.
+    ctx.globalAlpha = 0.35;
+    fill('#8a6fd0');
+    rect(sx - 6, fy + 8, 4, 10);
+    rect(sx + 1, fy + 12, 4, 8);
+    ctx.globalAlpha = 0.2;
+    fill('#6a4a9a');
+    rect(sx - 3, fy + 16, 5, 9);
+    rect(sx + 4, fy + 18, 3, 7);
+    ctx.globalAlpha = 1;
+    // Glow halo, stronger at night.
+    ctx.globalAlpha = 0.22 + (dark > 0.35 ? 0.12 : 0) + flick * 0.03;
+    fill('#b678e0');
+    rect(sx - 16, fy - 16, 32, 32);
+    ctx.globalAlpha = 1;
+    groundShadow(sx, sy, 8);
+    // Flame body: pale violet, lighter core, dark outline.
+    fill('#3a2350');
+    flameShape(sx, fy + 10, 26, 11, flick);
+    fill('#b678e0');
+    flameShape(sx, fy + 10, 22, 9, flick * 0.6);
+    fill('#e8d5ff');
+    flameShape(sx, fy + 10, 12, 5, flick * 0.3);
+    fill('#fdf3ff');
+    rect(sx - 2, fy - 4, 4, 5);
+    // Two white eyes, wide and unblinking.
+    fill('#ffffff');
+    rect(sx - 6, fy - 6, 3, 3);
+    rect(sx + 3, fy - 6, 3, 3);
+    fill('#0c0f18');
+    rect(sx - 5, fy - 5, 1, 1);
+    rect(sx + 4, fy - 5, 1, 1);
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.arc(sx, fy, 10, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 20;
+      fill('#0c0f18');
+      rect(sx - w / 2, fy - 24, w, 4);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, fy - 24 + 1, (w - 2) * hp / maxHp, 2);
+    }
+  }
+
+  /** Nightwing: a deep-purple bat, wingspan wide, eyes burning red.
+   *  Circling it is a small dark silhouette high above its ground shadow;
+   *  telegraphing it hovers with wings half-folded; swooping it tucks
+   *  into an arrow; grounded it sits low, wings spread, dazed. */
+  function drawBat(sx, sy, wolf, dark, facing, flash) {
+    const wstate = wolf.mode || wolf.state || 'circle';
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const id = num(wolf.id, 0);
+    if (wstate === 'circle' || wstate === 'telegraph') {
+      // High overhead: a small silhouette above the playfield, with a
+      // circling shadow on the ground marking where it hunts.
+      const flap = M.sin(clock * 10 + id * 2.1);
+      const hy = sy - 78 - M.sin(clock * 2 + id) * 4;
+      groundShadow(sx, sy, 10);
+      ctx.save();
+      ctx.translate(sx, hy);
+      ctx.scale(flip * 0.6, 0.6);
+      fill('#1e1030');
+      // Wings, beating slowly while it circles.
+      const wy = -flap * 4;
+      ctx.beginPath();
+      ctx.moveTo(-2, -2);
+      ctx.lineTo(-22, -10 + wy);
+      ctx.lineTo(-14, 2);
+      ctx.lineTo(-8, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(2, -2);
+      ctx.lineTo(22, -10 + wy);
+      ctx.lineTo(14, 2);
+      ctx.lineTo(8, -2);
+      ctx.closePath();
+      ctx.fill();
+      // Body + ears + red eyes.
+      fill('#2a1844');
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6, 8, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#1e1030');
+      ctx.beginPath();
+      ctx.moveTo(-5, -6);
+      ctx.lineTo(-7, -13);
+      ctx.lineTo(-2, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(5, -6);
+      ctx.lineTo(7, -13);
+      ctx.lineTo(2, -7);
+      ctx.closePath();
+      ctx.fill();
+      fill('#ff4d3d');
+      rect(-4, -3, 2, 2);
+      rect(2, -3, 2, 2);
+      ctx.restore();
+      if (wstate === 'telegraph') {
+        // Locked on: the bat's eyes flare as it commits to the dive.
+        ctx.globalAlpha = 0.5 + M.sin(clock * 20) * 0.3;
+        fill('#ff4d3d');
+        rect(sx - 5, hy - 5, 10, 3);
+        ctx.globalAlpha = 1;
+      }
+      return;
+    }
+    if (wstate === 'swoop') {
+      // Arrow shape: wings tucked, diving fast.
+      groundShadow(sx, sy, 12);
+      ctx.save();
+      ctx.translate(sx, sy - 14);
+      ctx.scale(flip, 1);
+      fill('#1e1030');
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(-12, -8);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-12, 8);
+      ctx.closePath();
+      ctx.fill();
+      fill('#4a2a6a');
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-8, -5);
+      ctx.lineTo(-4, 0);
+      ctx.lineTo(-8, 5);
+      ctx.closePath();
+      ctx.fill();
+      fill('#ff4d3d');
+      rect(8, -2, 3, 3);
+      rect(11, -2, 2, 2);
+      ctx.restore();
+      return;
+    }
+    // Grounded: low on the ground, wings spread wide, dazed stars above.
+    const wobble = M.sin(clock * 6 + id) * 1.5;
+    groundShadow(sx, sy, 14);
+    ctx.save();
+    ctx.translate(sx + wobble, sy);
+    ctx.scale(flip, 1);
+    const outline = '#1e1030';
+    const wing = '#4a2a6a';
+    const wingDark = '#2a1844';
+    // Wings spread flat on the ground.
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(-4, -12);
+    ctx.lineTo(-26, -22);
+    ctx.lineTo(-20, -6);
+    ctx.lineTo(-12, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4, -12);
+    ctx.lineTo(26, -22);
+    ctx.lineTo(20, -6);
+    ctx.lineTo(12, -10);
+    ctx.closePath();
+    ctx.fill();
+    fill(wing);
+    ctx.beginPath();
+    ctx.moveTo(-4, -12);
+    ctx.lineTo(-23, -20);
+    ctx.lineTo(-19, -8);
+    ctx.lineTo(-12, -11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4, -12);
+    ctx.lineTo(23, -20);
+    ctx.lineTo(19, -8);
+    ctx.lineTo(12, -11);
+    ctx.closePath();
+    ctx.fill();
+    fill(wingDark);
+    rect(-22, -18, 3, 3);
+    rect(19, -18, 3, 3);
+    // Body: hunched, ears back, red eyes half-shut.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 9, 8, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(wingDark);
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 7, 6, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(-6, -15);
+    ctx.lineTo(-9, -21);
+    ctx.lineTo(-3, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -15);
+    ctx.lineTo(9, -21);
+    ctx.lineTo(3, -16);
+    ctx.closePath();
+    ctx.fill();
+    fill('#ff4d3d');
+    rect(-4, -12, 2, 2);
+    rect(2, -12, 2, 2);
+    ctx.restore();
+    fill('#f2c94c');
+    rect(sx - 8, sy - 40, 3, 3);
+    rect(sx + 4, sy - 44, 3, 3);
+    fill('#fdf3c8');
+    rect(sx - 7, sy - 39, 1, 1);
+    rect(sx + 5, sy - 43, 1, 1);
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 12, 16, 10, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 30;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 48, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 48 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -1942,6 +2196,24 @@ export function createRenderer(canvas) {
         else if (ref.kind === 'moth') drawMoth(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'lurker') drawLurker(s.x, s.y, ref, dark, facing, flash);
         else if (ref.kind === 'spitter') drawSpitter(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'wisp') drawWisp(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'bat') {
+          // Telegraph: a pulsing red line from the bat to its locked target.
+          if (mode === 'telegraph') {
+            const lock = worldToScreen(num(ref.lockX, ref.x), num(ref.lockY, ref.y));
+            ctx.globalAlpha = 0.55 + M.sin(clock * 20) * 0.25;
+            ctx.strokeStyle = '#e5534b';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(s.x, s.y - 78);
+            ctx.lineTo(lock.x, lock.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+          }
+          drawBat(s.x, s.y, ref, dark, facing, flash);
+        }
         else drawWolf(s.x, s.y, ref, dark, facing, flash);
       } else if (entry.kind === 'player') {
         drawKeeper(s.x, s.y, ref, state, keeperFlash);
@@ -2352,6 +2624,34 @@ export function createRenderer(canvas) {
       rect(cx - 4, cy - 2, 2, 2);
       rect(cx + 1, cy - 3, 2, 2);
       rect(cx + 3, cy + 1, 2, 2);
+    } else if (kind === 'wisp') {
+      // Wisp-light: a pale-violet flame in a jar of mist.
+      fill('#b678e0');
+      flameShape(cx, cy + 6, 12, 5, M.sin(clock * 8) * 0.5);
+      fill('#e8d5ff');
+      flameShape(cx, cy + 6, 7, 3, -M.sin(clock * 8) * 0.5);
+      fill('#fdf3ff');
+      rect(cx - 1, cy - 4, 2, 2);
+    } else if (kind === 'wing') {
+      // Bat wing: deep-purple membrane, dark outline, pale claw tip.
+      fill('#1e1030');
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 4);
+      ctx.lineTo(cx + 8, cy - 6);
+      ctx.lineTo(cx + 6, cy + 5);
+      ctx.lineTo(cx - 2, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      fill('#4a2a6a');
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy + 3);
+      ctx.lineTo(cx + 6, cy - 4);
+      ctx.lineTo(cx + 4, cy + 3);
+      ctx.lineTo(cx - 2, cy + 1);
+      ctx.closePath();
+      ctx.fill();
+      fill('#e8d5ff');
+      rect(cx + 6, cy - 6, 2, 2);
     } else if (kind === 'hatchet') {
       fill('#7a5230');
       rect(cx - 1, cy - 7, 3, 14);
@@ -2521,14 +2821,15 @@ export function createRenderer(canvas) {
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
-    panel(x, 14, w, 200);
+    panel(x, 14, w, 252);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
     const rows = [
       ['wood', `Wood × ${inv.wood}`, 'stone', `Stone × ${inv.stone}`],
       ['berries', `Berry × ${inv.berries}`, 'fibre', `Fibre × ${inv.fibre}`],
       ['pelt', `Pelt × ${inv.pelt}`, 'meat', `Meat × ${inv.meat}`],
       ['glowdust', `Glow × ${inv.glowdust}`, 'root', `Root × ${inv.root}`],
-      ['spores', `Spore × ${inv.spores}`, null, ''],
+      ['spores', `Spore × ${inv.spores}`, 'wisp', `Wisp × ${inv.wisp}`],
+      ['wing', `Wing × ${inv.wing}`, null, ''],
     ];
     let y = 48;
     for (const row of rows) {
@@ -2553,13 +2854,18 @@ export function createRenderer(canvas) {
       text(`${label} ${owned ? '✓' : '—'}`, tx + 17, y + 11, 12, owned ? '#f2c94c' : '#8b93a3', 'left');
       tx += 82;
     }
-    // Equipped weapon (one at a time) + unspent talent points.
+    // Equipped weapon (one at a time) + armour + accessory + unspent talent points.
     const weaponName = state && state.weapon === 'bow' ? 'Thorn Bow'
       : state && state.weapon === 'shiv' ? 'Spore Shiv'
         : state && state.weapon === 'hatchet' ? 'Ember Hatchet' : 'Bare hands';
+    const armourName = state && state.armour === 'mothwing' ? 'Mothwing Cloak'
+      : state && state.armour === 'cloak' ? 'Thorn Cloak' : '—';
+    const lampOwned = (state && Array.isArray(state.accessories) && state.accessories.indexOf('lamp') >= 0)
+      || (state && state.tools && state.tools.lamp === true);
     const points = num(state ? state.talentPoints : undefined, 0);
     text(`Weapon: ${weaponName}`, x + 12, y + 30, 12, '#eef1f5', 'left');
-    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, x + 12, y + 47, 12, '#63c74d', 'left');
+    text(`Armour: ${armourName}  ·  Lamp: ${lampOwned ? '✓' : '—'}`, x + 12, y + 47, 12, '#eef1f5', 'left');
+    if (points > 0) text(`Talents [T]: ${points} pt${points === 1 ? '' : 's'}`, x + 12, y + 64, 12, '#63c74d', 'left');
     // Speaker icon: gold waves when sound is on, red X when muted.
     const muted = uiOf(state).muted;
     const mx = x + w - 30;
@@ -2600,8 +2906,12 @@ export function createRenderer(canvas) {
 
   function drawHintBar(state) {
     let line;
-    if (nearStructure(state, 'bench', 140)) {
-      line = `At the bench:  [5] Hatchet ${costStr(COSTS.hatchet)}  ·  [6] Cloak ${costStr(COSTS.cloak)}  ·  [7] Torch ${costStr(COSTS.torch)}  ·  [9] Bow ${costStr(COSTS.bow)}  ·  [0] Shiv ${costStr(COSTS.shiv)}`;
+    const atBench = nearStructure(state, 'bench', 140);
+    if (atBench) {
+      // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
+      // with their costs, so the hint line only adds the two new crafts —
+      // all seven on one line would run off the right edge.
+      line = `[V] Mothwing ${costStr(COSTS.mothwing)}  ·  [B] Lamp ${costStr(COSTS.lamp)}  ·  (Hatchet · Cloak · Torch · Bow · Shiv on the hotbar above)`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook by the fire — 2 berries (meal) or 1 boar meat (+100 hunger)';
     } else {
@@ -2609,10 +2919,11 @@ export function createRenderer(canvas) {
     }
     const prompt = promptOf(state);
     if (prompt) line += '  ·  ' + prompt;
-    ctx.font = font(13, false);
+    const size = 13;
+    ctx.font = font(size, false);
     const w = M.min(1240, 30 + ctx.measureText(line).width);
     panel(14, 618, w, 32, 'rgba(16, 20, 32, 0.9)');
-    text(line, 26, 639, 13, '#c8d0dc', 'left');
+    text(line, 26, 639, size, '#c8d0dc', 'left');
   }
 
   /** The contextual nudge (wolf / Ember / signal) for the hint bar. */
@@ -2817,6 +3128,14 @@ export function createRenderer(canvas) {
         if (w.kind === 'moth') {
           fill('#ffb347');
           rect(p.x - 1, p.y - 1, 3, 3);
+        } else if (w.kind === 'wisp') {
+          // Mist Wisp: pale violet, night only like the other night monsters.
+          fill('#c9a8ff');
+          rect(p.x - 1, p.y - 1, 3, 3);
+        } else if (w.kind === 'bat') {
+          // Nightwing: deep purple, night only.
+          fill('#7a3a8a');
+          rect(p.x - 2, p.y - 2, 4, 4);
         } else {
           fill(w.kind === 'alpha' ? '#ff4d3d' : '#e5534b');
           rect(p.x - 2, p.y - 2, 4, 4);
@@ -2889,14 +3208,16 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  /** Talent panel (T): tier-1 talents only in Batch 2. Rows are 56 px tall
-   *  starting at y + 96 — main.js hit-tests the same rects for clicks. */
+  /** Talent panel (T): tier-1 + tier-2 talents (Batch 3). Rows are 44 px
+   *  tall starting at y + 96 — main.js hit-tests the same rects for
+   *  clicks (keys 1-7). Tier-2 rows show their tier-1 requirement until
+   *  it is learned. */
   function drawTalentPanel(state) {
     if (!state || state.talentPanel !== true) return;
     const points = num(state.talentPoints, 0);
     const talents = state && typeof state.talents === 'object' && state.talents !== null ? state.talents : EMPTY_OBJ;
     const w = 560;
-    const h = 320;
+    const h = 430;
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     fill('rgba(8, 10, 20, 0.55)');
@@ -2905,25 +3226,30 @@ export function createRenderer(canvas) {
     text('TALENTS', W / 2, y + 44, 24, '#63c74d', 'center', true);
     text(`Talent points: ${points}  ·  +1 per goal, +1 per memory stone, +1 per boss`, W / 2, y + 70, 13, '#c8d0dc', 'center');
     const rows = [
-      { key: 'hardy', num: '[1]', name: 'Hardy 体魄 — Survival', desc: 'Max health +20', color: '#63c74d' },
-      { key: 'sharp', num: '[2]', name: 'Sharp Edge 利刃 — Combat', desc: 'Attack +8, all weapons', color: '#e5534b' },
-      { key: 'keen', num: '[3]', name: 'Keen Eye 慧眼 — Gather', desc: '+1 yield per gather', color: '#f2c94c' },
+      { key: 'hardy', num: '[1]', name: 'Hardy 体魄 — Survival', desc: 'Max health +20', color: '#63c74d', needs: null },
+      { key: 'sharp', num: '[2]', name: 'Sharp Edge 利刃 — Combat', desc: 'Attack +8, all weapons', color: '#e5534b', needs: null },
+      { key: 'keen', num: '[3]', name: 'Keen Eye 慧眼 — Gather', desc: '+1 yield per gather', color: '#f2c94c', needs: null },
+      { key: 'warm', num: '[4]', name: 'Warm Blood 暖血 — Survival', desc: 'Hunger drains 25% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy' },
+      { key: 'keeper', num: '[5]', name: "Keeper's Light 守灯人 — Survival", desc: 'Ember drains 20% slower', color: '#63c74d', needs: 'hardy', needsName: 'Hardy' },
+      { key: 'swift', num: '[6]', name: 'Swift Hands 快手 — Combat', desc: 'Attack interval -20% (melee + bow)', color: '#e5534b', needs: 'sharp', needsName: 'Sharp Edge' },
+      { key: 'efficient', num: '[7]', name: 'Efficient Hands 巧手 — Gather', desc: 'Crafting costs -1 per material (min 1)', color: '#f2c94c', needs: 'keen', needsName: 'Keen Eye' },
     ];
     for (let i = 0; i < rows.length; i += 1) {
       const r = rows[i];
-      const ry = y + 96 + i * 56;
+      const ry = y + 96 + i * 44;
       const owned = talents[r.key] === true;
-      const can = !owned && points >= 1;
+      const locked = r.needs && talents[r.needs] !== true;
+      const can = !owned && !locked && points >= 1;
       fill(owned ? 'rgba(99, 199, 77, 0.18)' : can ? 'rgba(38, 46, 66, 0.96)' : 'rgba(22, 27, 42, 0.9)');
-      rect(x + 20, ry, w - 40, 48);
+      rect(x + 20, ry, w - 40, 40);
       ctx.strokeStyle = owned ? '#63c74d' : can ? '#c8a24a' : '#3a4560';
       ctx.lineWidth = owned || can ? 2 : 1;
-      ctx.strokeRect(x + 21, ry + 1, w - 42, 46);
-      text(`${r.num}  ${r.name}`, x + 34, ry + 20, 14, owned ? '#63c74d' : '#eef1f5', 'left', true);
-      text(r.desc, x + 34, ry + 38, 12, '#c8d0dc', 'left');
-      text(owned ? 'LEARNED ✓' : '1 point', x + w - 34, ry + 29, 13, owned ? '#63c74d' : can ? '#f2c94c' : '#8b93a3', 'right', true);
+      ctx.strokeRect(x + 21, ry + 1, w - 42, 38);
+      text(`${r.num}  ${r.name}`, x + 34, ry + 17, 14, owned ? '#63c74d' : locked ? '#8b93a3' : '#eef1f5', 'left', true);
+      text(r.desc, x + 34, ry + 34, 12, locked ? '#6e7686' : '#c8d0dc', 'left');
+      text(owned ? 'LEARNED ✓' : locked ? `needs ${r.needsName}` : '1 point', x + w - 34, ry + 25, 13, owned ? '#63c74d' : locked ? '#6e7686' : can ? '#f2c94c' : '#8b93a3', 'right', true);
     }
-    text('Press 1 / 2 / 3 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
+    text('Press 1-7 to learn, or T / click outside to close', W / 2, y + h - 18, 13, '#8b93a3', 'center');
   }
 
   /** Memory-stone parchment: the full fragment, waiting for Space/click. */
@@ -2960,6 +3286,7 @@ export function createRenderer(canvas) {
       'Q — feed the Ember wood · E — eat berries · C — cook a meal by the fire',
       'F — befriend a nearby wolf (2 berries) · 1-4 — build · 5-7 — craft at the bench · 8 — trap',
       '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
+      'V — Mothwing Cloak · B — Lure Lamp (bench) · A Nightwing is only hittable on the ground after its swoop',
       'T — talents (1 point per goal / stone / boss) · M — map · N — mute · H — this help · P / Esc — pause',
       '',
       'Keep the Ember alive, read 5 memory stones, drive off the Grey Alpha,',
@@ -3159,7 +3486,7 @@ export function createRenderer(canvas) {
       'WASD move · Shift sprint · Click gather / fight / read stones',
       'Q feed Ember · C cook by the fire · E eat berries · F befriend a wolf (2 berries)',
       '1 campfire · 2 shelter · 3 bench · 4 signal · 5 hatchet · 6 cloak · 7 torch · 8 trap',
-      '9 Thorn Bow · 0 Spore Shiv · click a distant foe with the Bow to shoot',
+      '9 Thorn Bow · 0 Spore Shiv · V Mothwing Cloak · B Lure Lamp · click a distant foe with the Bow to shoot',
       'T talents · M map · N mute · H help',
     ];
     for (let i = 0; i < controls.length; i += 1) text(controls[i], W / 2, y + 108 + i * 20, 14, '#c8d0dc', 'center');

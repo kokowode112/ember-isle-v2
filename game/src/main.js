@@ -43,6 +43,8 @@ const FAIL = {
   'no-bow': 'Craft the Thorn Bow first (9)',
   'need-bow': 'Craft the Thorn Bow first (9)',
   'need-points': 'No talent points yet — finish a goal, read a stone, beat a boss',
+  'need-tier1': 'Learn the tier-1 talent in this branch first',
+  'too-high': 'Too high to hit — wait for it to land',
   'max-traps': 'Already 3 traps set',
   'already': 'Already crafted',
 };
@@ -155,6 +157,8 @@ function runGame() {
       case 'Digit7': return ok(() => world.tryCraft('torch'), 'crafted', 'craft', COSTS.torch);
       case 'Digit9': return ok(() => world.tryCraft('bow'), 'crafted', 'craft', COSTS.bow);
       case 'Digit0': return ok(() => world.tryCraft('shiv'), 'crafted', 'craft', COSTS.shiv);
+      case 'KeyV': return ok(() => world.tryCraft('mothwing'), 'crafted', 'craft', COSTS.mothwing);
+      case 'KeyB': return ok(() => world.tryCraft('lamp'), 'crafted', 'craft', COSTS.lamp);
       case 'KeyT':
         world.state.talentPanel = !world.state.talentPanel;
         return '';
@@ -253,30 +257,33 @@ function runGame() {
       }
       return;
     }
-    // Talent panel (T): 1/2/3 buys a tier-1 talent, a click on a row buys
-    // it too, T or a click outside closes it; the world holds still.
+    // Talent panel (T): 1-7 buys a talent (tier-2 needs its branch's
+    // tier-1 first), a click on a row buys it too, T or a click outside
+    // closes it; the world holds still.
     if (world.state.talentPanel) {
       const buy = (id) => {
         const r = world.buyTalent(id);
         if (r.result === 'bought') audio.play('goal');
         else fail(r.result);
       };
+      const TALENT_KEYS = ['hardy', 'sharp', 'keen', 'warm', 'keeper', 'swift', 'efficient'];
       for (const code of pressed) {
-        if (code === 'Digit1') buy('hardy');
-        else if (code === 'Digit2') buy('sharp');
-        else if (code === 'Digit3') buy('keen');
+        const ki = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'].indexOf(code);
+        if (ki >= 0) buy(TALENT_KEYS[ki]);
         else if (code === 'KeyT') world.state.talentPanel = null;
         else world.state.talentPanel = null; // any other key closes
       }
       for (const c of clicks) {
         const p = toLogical(c);
-        // Same rects as render.js drawTalentPanel: panel 360..920 x 200..520,
-        // rows 296..344 (Hardy), 352..400 (Sharp), 408..456 (Keen).
+        // Same rects as render.js drawTalentPanel: panel 360..920 x 145..575,
+        // rows 241 + 44*i .. 281 + 44*i (Hardy, Sharp, Keen, Warm, Keeper,
+        // Swift, Efficient).
         if (p.x >= 380 && p.x <= 900) {
-          if (p.y >= 296 && p.y <= 344) buy('hardy');
-          else if (p.y >= 352 && p.y <= 400) buy('sharp');
-          else if (p.y >= 408 && p.y <= 456) buy('keen');
-          else world.state.talentPanel = null;
+          let hit = false;
+          for (let i = 0; i < TALENT_KEYS.length; i += 1) {
+            if (p.y >= 241 + 44 * i && p.y <= 281 + 44 * i) { buy(TALENT_KEYS[i]); hit = true; break; }
+          }
+          if (!hit) world.state.talentPanel = null;
         } else {
           world.state.talentPanel = null;
         }

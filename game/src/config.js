@@ -60,6 +60,7 @@ export const METERS = {
   meatHunger: 100, // cooked boar meat (C by the fire)
   meatHealth: 8,
   glowdustEmber: 6, // per glowdust fed to the Ember (Q, when out of wood)
+  wispEmber: 15, // per wisp-light fed to the Ember (Q, when out of wood and glowdust)
   starveHealthDrain: 2, // per s at hunger 0
   healthRegen: 0.8, // while fed and sane
   shelterRegen: 1.5, // extra while near a shelter
@@ -106,6 +107,9 @@ export const COSTS = {
   torch: { wood: 3, stone: 2, pelt: 1 },
   bow: { root: 2, fibre: 4, wood: 2 },
   shiv: { spores: 3, stone: 2 },
+  /** Batch 3: Mothwing Cloak (armour) + Lure Lamp (accessory). */
+  mothwing: { glowdust: 6, fibre: 4 },
+  lamp: { glowdust: 5, wood: 2, stone: 2 },
 };
 
 export const BUILD = {
@@ -188,6 +192,38 @@ export const MONSTERS = {
     spores: 2,
     killScore: 10,
   },
+  /** Batch 3 monsters: Mist Wisp + Nightwing (night, from night 2). */
+  wisp: {
+    hp: 25,
+    driftSpeed: 160, // flying: a straight drift, trees and rocks do not block it
+    drainRange: 150, // inside this it drains sanity
+    drainSanity: 2, // sanity/s drained while close
+    shriekDamage: 10, // -10 health when it shrieks at sanity 0
+    shriekCooldown: 8, // seconds between shrieks, so it cannot chain-kill
+    fireFleeRange: 150, // a lit campfire / signal / torch-lit keeper inside this makes it retreat
+    lampRepelRange: 200, // the Lure Lamp repels it inside this range
+    waveNight2: 2, // night-2 wave brings 2 (Wildwood / Deep Isle only)
+    waveLater: 3, // night 3+ brings 3
+    wisp: 1, // drops 1 wisp-light
+    killScore: 8,
+  },
+  bat: {
+    hp: 35,
+    swoopDamage: 9, // damage on a swoop pass-through
+    circleSpeed: 140, // circling overhead, unhittable
+    circleRadius: 150, // orbit radius around the keeper
+    swoopSpeed: 420,
+    telegraph: 0.6, // red-line warning before the swoop, seconds
+    swoopIntervalMin: 4, // seconds between swoops, circling
+    swoopIntervalMax: 6,
+    fireHesitation: 2, // +2 s to the interval near a lit campfire
+    fireHesitationRange: 300, // "near" a lit campfire, from the keeper
+    groundedSeconds: 1, // vulnerability on the ground after a swoop
+    waveNight2: 1, // night-2 wave brings 1 (Deep Isle only)
+    waveLater: 2, // night 3+ brings 2
+    wing: 1, // drops 1 bat wing
+    killScore: 5,
+  },
 };
 
 /** Batch 2 weapons: the Ember Hatchet stays the default melee weapon;
@@ -209,13 +245,26 @@ export const WEAPONS = {
   },
 };
 
-/** Talent tree, tier 1 only in Batch 2 (S2/S3/C2/G2 and the 2-point
- *  tier-4 talents come in later batches). Points: +1 per goal (8),
- *  +1 per memory stone read (5), +1 per boss kill (2) = 15 max. */
+/** Batch 3 equipment: Mothwing Cloak (armour) halves sanity drain and
+ *  widens the night light a little; the Lure Lamp (accessory) widens the
+ *  Ember light pool and keeps moths and wisps off the keeper. */
+export const ARMOUR = {
+  mothwing: { sanityMult: 0.5, nightVision: 1.1 },
+};
+export const LAMP = { lightMult: 1.4 };
+
+/** Talent tree: tier 1 in Batch 2, tier 2 in Batch 3 (each tier-2 talent
+ *  needs its branch's tier-1 first; the 2-point tier-4 talents S4/C4/G4
+ *  come in a later batch). Points: +1 per goal (8), +1 per memory stone
+ *  read (5), +1 per boss kill (2) = 15 max. */
 export const TALENTS = {
   hardy: { id: 'hardy', branch: 'survival', name: 'Hardy 体魄', cost: 1, maxHp: 20 },
   sharp: { id: 'sharp', branch: 'combat', name: 'Sharp Edge 利刃', cost: 1, attack: 8 },
   keen: { id: 'keen', branch: 'gather', name: 'Keen Eye 慧眼', cost: 1, gather: 1 },
+  warm: { id: 'warm', branch: 'survival', name: 'Warm Blood 暖血', cost: 1, tier: 2, needs: 'hardy', hungerMult: 0.75 },
+  keeper: { id: 'keeper', branch: 'survival', name: "Keeper's Light 守灯人", cost: 1, tier: 2, needs: 'hardy', emberMult: 0.8 },
+  swift: { id: 'swift', branch: 'combat', name: 'Swift Hands 快手', cost: 1, tier: 2, needs: 'sharp', attackMult: 0.8 },
+  efficient: { id: 'efficient', branch: 'gather', name: 'Efficient Hands 巧手', cost: 1, tier: 2, needs: 'keen' },
 };
 
 export const WOLF = {

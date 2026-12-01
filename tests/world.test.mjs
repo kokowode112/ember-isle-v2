@@ -1579,3 +1579,379 @@ test('talent effects: Sharp Edge +8 on every weapon, Keen Eye +1 gather yield', 
   assert.equal(world2.tryGatherAt(tree.x, tree.y).result, 'gathered');
   assert.equal(s2.inventory.wood, 2, '1 base + 1 Keen Eye');
 });
+
+// ---- Batch 3 monsters: Mist Wisp + Nightwing ----
+
+test('wisp: drains 2 sanity/s within 150px, never bites, and flees a lit fire', () => {
+  const world = createWorld(91);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.day = 2;
+  state.meters.sanity = 80;
+  state.meters.health = 100;
+  const wisp = world.spawnWolf('wisp', state.player.x + 100, state.player.y, { mode: 'chase' });
+  assert.equal(wisp.hp, 25);
+
+  stepSeconds(world, 5);
+  // Night drain 0.9/s + wisp drain 2/s over 5 s: 80 - 14.5 = 65.5.
+  assert.ok(state.meters.sanity > 64 && state.meters.sanity < 67, `wisp drain: ${state.meters.sanity}`);
+  assert.equal(state.meters.health, 100, 'a wisp never bites');
+
+  // A lit campfire at the keeper's feet: the wisp retreats and stops draining.
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  const sanityBefore = state.meters.sanity;
+  stepSeconds(world, 2);
+  const dFire = Math.hypot(wisp.x - state.player.x, wisp.y - state.player.y);
+  assert.ok(dFire > 160, `a wisp by a lit fire should retreat, now ${dFire} px away`);
+  assert.ok(sanityBefore - state.meters.sanity < 2.5, `fleeing wisp must not drain, sanity fell ${sanityBefore - state.meters.sanity}`);
+});
+
+test('wisp: shrieks -10 health at sanity 0 (once per 8s), drops a wisp-light that feeds the Ember +15', () => {
+  const world = createWorld(92);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.day = 2;
+  state.meters.sanity = 5;
+  state.meters.health = 100;
+  world.spawnWolf('wisp', state.player.x + 100, state.player.y, { mode: 'chase' });
+
+  stepSeconds(world, 3);
+  // Sanity hits 0 after ~1.7 s, then one shriek: 100 - 10 = 90.
+  assert.equal(state.meters.health, 90, 'one shriek should cost exactly 10 health');
+  stepSeconds(world, 3);
+  assert.equal(state.meters.health, 90, 'the 8 s shriek cooldown must not chain-kill');
+  assert.equal(state.meters.sanity, 0);
+
+  // One hatchet hit (46) kills a 25 HP wisp and drops a wisp-light.
+  const wisp2 = world.spawnWolf('wisp', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.tools.hatchet = true;
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(wisp2.x, wisp2.y).result, 'killed');
+  assert.equal(state.inventory.wisp, 1);
+  assert.ok(state.score >= 8, `wisp kill should pay +8, score is ${state.score}`);
+
+  // The wisp-light feeds the Ember +15 when out of wood and glowdust.
+  state.meters.ember = 50;
+  state.inventory.wood = 0;
+  state.inventory.glowdust = 0;
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 65);
+  assert.equal(state.inventory.wisp, 0);
+  assert.equal(world.feedEmber().result, 'need-wood');
+});
+
+test('bat: unhittable while circling, telegraphs 0.6s, swoops for 9, then sits grounded and hittable', () => {
+  const world = createWorld(93);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  state.day = 2;
+  state.meters.health = 100;
+  state.meters.sanity = 100;
+  state.tools.hatchet = true;
+  state.tools.bow = true;
+  const bat = world.spawnWolf('bat', state.player.x + 200, state.player.y, { mode: 'circle' });
+  assert.equal(bat.hp, 35);
+  assert.equal(bat.mode, 'circle');
+
+  // Circling overhead: neither melee nor an arrow can touch it.
+  state.weapon = 'hatchet';
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(bat.x, bat.y).result, 'too-high');
+  assert.equal(bat.hp, 35);
+  state.weapon = 'bow';
+  state.player.attackT = 0;
+  assert.equal(world.tryShootAt(bat.x, bat.y).result, 'too-high');
+  assert.equal(bat.hp, 35);
+
+  // The circle timer runs out: a 0.6 s telegraph locks onto the keeper.
+  bat.circleT = 0.05;
+  stepSeconds(world, 0.2);
+  assert.equal(bat.mode, 'telegraph');
+  assert.ok(Math.abs(bat.lockX - state.player.x) < 1 && Math.abs(bat.lockY - state.player.y) < 1, 'the telegraph locks onto the keeper');
+  stepSeconds(world, 0.7);
+  assert.equal(bat.mode, 'swoop', 'after the 0.6 s telegraph the bat swoops');
+
+  // The swoop passes through the keeper for 9, then the bat sits grounded.
+  // (Health regens 0.8/s while sane, so the check is a range, not exactly 91.)
+  stepSeconds(world, 0.5);
+  assert.equal(bat.mode, 'grounded', 'after the swoop the bat is grounded for 1 s');
+  assert.ok(state.meters.health > 90 && state.meters.health < 92, `one swoop pass-through should cost 9, health ${state.meters.health}`);
+
+  // Grounded: one hatchet hit (46) kills it and drops a bat wing (+5 score).
+  state.weapon = 'hatchet';
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(bat.x, bat.y).result, 'killed');
+  assert.equal(state.inventory.wing, 1);
+  assert.ok(state.score >= 5, `bat kill should pay +5, score is ${state.score}`);
+  assert.equal(state.wolves.includes(bat), false);
+});
+
+test('night-2 wave: wisps in Wildwood/Deep Isle, bats only in the Deep Isle, never on night 1', () => {
+  // Meadow at dusk, night 2: wolves + Alpha only — no wisps, no bats.
+  const meadow = createWorld(94);
+  meadow.state.nextEventAt = 1e9;
+  meadow.stageSpawnWave(2);
+  assert.equal(meadow.state.wolves.filter((w) => w.kind === 'wisp').length, 0);
+  assert.equal(meadow.state.wolves.filter((w) => w.kind === 'bat').length, 0);
+  assert.equal(meadow.state.wolves.filter((w) => w.kind === 'wolf').length, 4);
+  assert.equal(meadow.state.wolves.filter((w) => w.kind === 'alpha').length, 1);
+
+  // Wildwood at dusk, night 2: 2 wisps, no bats.
+  const wild = createWorld(95);
+  wild.state.nextEventAt = 1e9;
+  wild.state.player.x = 1200 + 700;
+  wild.state.player.y = 1200;
+  wild.stageSpawnWave(2);
+  assert.equal(wild.state.wolves.filter((w) => w.kind === 'wisp').length, 2);
+  assert.equal(wild.state.wolves.filter((w) => w.kind === 'bat').length, 0);
+
+  // Deep Isle at dusk, night 2: 2 wisps + 1 nightwing.
+  const deep = createWorld(96);
+  deep.state.nextEventAt = 1e9;
+  deep.state.player.x = 1200 + 1000;
+  deep.state.player.y = 1200;
+  deep.stageSpawnWave(2);
+  assert.equal(deep.state.wolves.filter((w) => w.kind === 'wisp').length, 2);
+  assert.equal(deep.state.wolves.filter((w) => w.kind === 'bat').length, 1);
+
+  // Night 1 in the Deep Isle: still no wisps or bats — night 1 stays winnable.
+  const night1 = createWorld(97);
+  night1.state.nextEventAt = 1e9;
+  night1.state.player.x = 1200 + 1000;
+  night1.state.player.y = 1200;
+  night1.stageSpawnWave(1);
+  assert.equal(night1.state.wolves.filter((w) => w.kind === 'wisp').length, 0);
+  assert.equal(night1.state.wolves.filter((w) => w.kind === 'bat').length, 0);
+
+  // Fire hesitation: near a lit campfire the first swoop interval is 6-8 s,
+  // away from fire it is 4-6 s.
+  const withFire = createWorld(98);
+  withFire.state.nextEventAt = 1e9;
+  withFire.stagePlace('campfire', withFire.state.player.x, withFire.state.player.y);
+  const batFire = withFire.spawnWolf('bat', withFire.state.player.x + 200, withFire.state.player.y, { mode: 'circle' });
+  assert.ok(batFire.circleT >= 6 && batFire.circleT <= 8, `fire-hesitant interval should be 6-8 s, got ${batFire.circleT}`);
+  const noFire = createWorld(99);
+  noFire.state.nextEventAt = 1e9;
+  const batPlain = noFire.spawnWolf('bat', noFire.state.player.x + 200, noFire.state.player.y, { mode: 'circle' });
+  assert.ok(batPlain.circleT >= 4 && batPlain.circleT < 6, `plain interval should be 4-6 s, got ${batPlain.circleT}`);
+});
+
+// ---- Batch 3 equipment: Mothwing Cloak + Lure Lamp ----
+
+test('mothwing cloak: bench-crafted, replaces the Thorn Cloak, re-crafting re-equips it free', () => {
+  const world = createWorld(101);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('mothwing').result, 'need-resources');
+
+  // Thorn Cloak first: fibre 6 + stone 2 + pelt 1.
+  world.stageGive({ fibre: 6, stone: 2, pelt: 1 });
+  assert.equal(world.tryCraft('cloak').result, 'crafted');
+  assert.equal(state.tools.cloak, true);
+  assert.equal(state.armour, 'cloak');
+
+  // Mothwing Cloak: glowdust 6 + fibre 4 — it replaces the Thorn Cloak.
+  world.stageGive({ glowdust: 6, fibre: 4 });
+  assert.equal(world.tryCraft('mothwing').result, 'crafted');
+  assert.equal(state.tools.mothwing, true);
+  assert.equal(state.armour, 'mothwing');
+  assert.equal(state.tools.cloak, true, 'the Thorn Cloak stays owned, just unworn');
+  assert.equal(state.inventory.glowdust, 0);
+  assert.equal(state.inventory.fibre, 0);
+
+  // Re-crafting the owned Thorn Cloak re-equips it free (no resources spent).
+  const fibreBefore = state.inventory.fibre;
+  assert.equal(world.tryCraft('cloak').result, 'equipped');
+  assert.equal(state.armour, 'cloak');
+  assert.equal(state.inventory.fibre, fibreBefore);
+  assert.equal(world.tryCraft('mothwing').result, 'equipped');
+  assert.equal(state.armour, 'mothwing');
+  assert.equal(world.tryCraft('mothwing').result, 'already');
+});
+
+test('mothwing cloak: sanity drain halved at night, night vision widens the light +10%', () => {
+  // Without the cloak: a full night costs 0.9/s; the light is ~240 at Ember 100.
+  const plain = createWorld(102);
+  const p = plain.state;
+  p.nextEventAt = 1e9;
+  plain.stageSetTime(120);
+  p.meters.sanity = 80;
+  p.meters.ember = 100;
+  stepSeconds(plain, 0.1);
+  assert.ok(p.lightRadius > 239 && p.lightRadius < 241, `plain light radius: ${p.lightRadius}`);
+  stepSeconds(plain, 10);
+  assert.ok(p.meters.sanity > 70 && p.meters.sanity < 72, `plain night drain: ${p.meters.sanity}`);
+
+  // Wearing the Mothwing Cloak: 0.45/s, and the night light is ~264.
+  const cloaked = createWorld(103);
+  const c = cloaked.state;
+  c.nextEventAt = 1e9;
+  cloaked.stageSetTime(120);
+  c.tools.mothwing = true;
+  c.armour = 'mothwing';
+  c.meters.sanity = 80;
+  c.meters.ember = 100;
+  stepSeconds(cloaked, 0.1);
+  assert.ok(c.lightRadius > 263 && c.lightRadius < 265, `night vision should widen the light 240 -> 264, got ${c.lightRadius}`);
+  stepSeconds(cloaked, 10);
+  assert.ok(c.meters.sanity > 74.5 && c.meters.sanity < 76.5, `cloaked night drain: ${c.meters.sanity}`);
+});
+
+test('lure lamp: bench-crafted, widens the light +40%, moths stop diving, wisps are repelled', () => {
+  const world = createWorld(104);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ glowdust: 5, wood: 2, stone: 2 });
+  assert.equal(world.tryCraft('lamp').result, 'crafted');
+  assert.equal(state.tools.lamp, true);
+  assert.deepEqual(state.accessories, ['lamp']);
+  assert.equal(state.inventory.glowdust, 0);
+
+  // Light pool: 240 at Ember 100 becomes 336, capped at 300.
+  state.meters.ember = 100;
+  stepSeconds(world, 0.1);
+  assert.equal(state.lightRadius, 300);
+
+  // Moths with the lamp: they orbit and never dive to peck.
+  world.stageSetTime(120); // night
+  world.stagePlace('campfire', state.player.x, state.player.y);
+  const moth = world.spawnWolf('moth', state.player.x + 100, state.player.y, { mode: 'chase' });
+  moth.diveT = 0;
+  state.meters.sanity = 0; // pin sanity so health regen cannot mask a peck
+  state.meters.health = 100;
+  stepSeconds(world, 2);
+  assert.equal(state.meters.health, 100, 'a lamp-held moth must not peck');
+  assert.equal(moth.mode, 'chase', 'the moth should keep orbiting, never dive');
+
+  // Wisps with the lamp: one at 180 px (inside the 200 px repel) never
+  // reaches its 150 px drain range — sanity falls only by the night drain.
+  const lampWorld = createWorld(109);
+  const lw = lampWorld.state;
+  lw.nextEventAt = 1e9;
+  lampWorld.stageSetTime(120);
+  lampWorld.state.day = 2;
+  lw.tools.lamp = true;
+  lw.accessories = ['lamp'];
+  lw.meters.sanity = 80;
+  const wisp = lampWorld.spawnWolf('wisp', lw.player.x + 180, lw.player.y, { mode: 'chase' });
+  stepSeconds(lampWorld, 3);
+  const dLamp = Math.hypot(wisp.x - lw.player.x, wisp.y - lw.player.y);
+  assert.ok(dLamp > 170, `the lamp should hold a wisp off, now ${dLamp} px away`);
+  assert.ok(lw.meters.sanity > 76.5 && lw.meters.sanity < 78.5, `a repelled wisp must not drain, sanity ${lw.meters.sanity}`);
+});
+
+// ---- Batch 3 talents: tier 2 (S2/S3/C2/G2) ----
+
+test('talent S2 Warm Blood: needs Hardy first, then hunger drains 25% slower', () => {
+  const world = createWorld(105);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  assert.equal(world.buyTalent('warm').result, 'need-tier1');
+  assert.equal(world.buyTalent('S2').result, 'need-tier1');
+
+  // Control: no talent, a day costs 0.7/s of hunger.
+  world.stageSetTime(10);
+  state.meters.hunger = 100;
+  stepSeconds(world, 10);
+  assert.ok(state.meters.hunger > 92.5 && state.meters.hunger < 93.5, `plain hunger drain: ${state.meters.hunger}`);
+
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('hardy').result, 'bought');
+  assert.equal(world.buyTalent('S2').result, 'bought');
+  assert.equal(state.talents.warm, true);
+  assert.equal(state.talentPoints, 0);
+  state.meters.hunger = 100;
+  stepSeconds(world, 10);
+  assert.ok(state.meters.hunger > 94.5 && state.meters.hunger < 95, `warm hunger drain: ${state.meters.hunger}`);
+});
+
+test('talent S3 Keeper\'s Light: needs Hardy first, then the Ember drains 20% slower', () => {
+  const world = createWorld(106);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  assert.equal(world.buyTalent('keeper').result, 'need-tier1');
+
+  // Control: no talent, a night costs 0.55/s of Ember.
+  world.stageSetTime(120);
+  state.meters.ember = 80;
+  stepSeconds(world, 10);
+  assert.ok(state.meters.ember > 74 && state.meters.ember < 75, `plain ember drain: ${state.meters.ember}`);
+
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('hardy').result, 'bought');
+  assert.equal(world.buyTalent('S3').result, 'bought');
+  assert.equal(state.talents.keeper, true);
+  state.meters.ember = 80;
+  stepSeconds(world, 10);
+  assert.ok(state.meters.ember > 75.3 && state.meters.ember < 75.9, `keeper ember drain: ${state.meters.ember}`);
+});
+
+test('talent C2 Swift Hands: needs Sharp Edge first, then melee and bow attacks are 20% faster', () => {
+  const world = createWorld(107);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  assert.equal(world.buyTalent('swift').result, 'need-tier1');
+
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('sharp').result, 'bought');
+  assert.equal(world.buyTalent('C2').result, 'bought');
+  assert.equal(state.talents.swift, true);
+
+  // Melee: the 0.45 s swing becomes 0.36 s.
+  state.tools.hatchet = true;
+  state.weapon = 'hatchet';
+  const wolf = world.spawnWolf('wolf', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(wolf.x, wolf.y).result, 'hit');
+  assert.ok(state.player.attackT > 0.35 && state.player.attackT < 0.37, `swift melee cooldown: ${state.player.attackT}`);
+
+  // Bow: the 1.2 s arrow becomes 0.96 s.
+  state.tools.bow = true;
+  state.weapon = 'bow';
+  const spitter = world.spawnWolf('spitter', state.player.x + 250, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryShootAt(spitter.x, spitter.y).result, 'shot');
+  assert.ok(state.player.attackT > 0.95 && state.player.attackT < 0.97, `swift bow cooldown: ${state.player.attackT}`);
+});
+
+test('talent G2 Efficient Hands: needs Keen Eye first, then crafting costs -1 per material (min 1)', () => {
+  const world = createWorld(108);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  assert.equal(world.buyTalent('efficient').result, 'need-tier1');
+
+  state.talentPoints = 2;
+  assert.equal(world.buyTalent('keen').result, 'bought');
+  assert.equal(world.buyTalent('G2').result, 'bought');
+  assert.equal(state.talents.efficient, true);
+
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+
+  // Hatchet: 6 wood + 4 stone becomes 5 + 3.
+  world.stageGive({ wood: 5, stone: 3 });
+  assert.equal(world.tryCraft('hatchet').result, 'crafted');
+  assert.equal(state.inventory.wood, 0);
+  assert.equal(state.inventory.stone, 0);
+
+  // Thorn Bow: 2 root + 4 fibre + 2 wood becomes 1 + 3 + 1.
+  world.stageGive({ root: 1, fibre: 3, wood: 1 });
+  assert.equal(world.tryCraft('bow').result, 'crafted');
+  assert.equal(state.inventory.root, 0);
+  assert.equal(state.inventory.fibre, 0);
+  assert.equal(state.inventory.wood, 0);
+
+  // Minimum 1: the cloak's 1 pelt stays 1 (6 fibre + 2 stone become 5 + 1).
+  world.stageGive({ fibre: 5, stone: 1, pelt: 1 });
+  assert.equal(world.tryCraft('cloak').result, 'crafted');
+  assert.equal(state.inventory.pelt, 0);
+  assert.equal(state.inventory.fibre, 0);
+  assert.equal(state.inventory.stone, 0);
+});

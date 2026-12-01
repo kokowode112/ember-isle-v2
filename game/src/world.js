@@ -11,15 +11,17 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores} (also state.inv), tools
-// {hatchet,cloak,torch,bow,shiv}, weapon ('none'|'hatchet'|'bow'|'shiv'), maxHp,
-// talentPoints, talents {hardy,sharp,keen}, talentPanel, clouds [{x,y,t,dur}],
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing} (also state.inv), tools
+// {hatchet,cloak,torch,bow,shiv,mothwing,lamp}, weapon ('none'|'hatchet'|'bow'|'shiv'), armour
+// ('none'|'cloak'|'mothwing' — one at a time; tools.* is ownership, armour is what is worn),
+// accessories ['lamp', ...] (up to 2), maxHp,
+// talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient}, talentPanel, clouds [{x,y,t,dur}],
 // shots [{x,y,ox,oy,tx,ty,t,dur}], nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
 // alive,active,regrowT,variant,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
-// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach',state (mirror; tamed reads 'chase'),facing,hitFlash,
+// [{id,kind 'wolf'|'alpha'|'boar'|'moth'|'lurker'|'spitter'|'wisp'|'bat',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
+// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive'|'burrowed'|'breach'|'circle'|'telegraph'|'swoop'|'grounded',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
 // lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
 // quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
@@ -42,7 +44,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, MONSTERS, PHASE_DAY_END,
+  ARMOUR, BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -148,12 +150,14 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0 },
-      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0 },
+      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false },
       weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv'
+      armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak)
+      accessories: [], // equipped accessories, up to 2: ['lamp', ...]
       maxHp: METERS.max,
       talentPoints: 0, // +1 per goal, +1 per stone read, +1 per boss kill
-      talents: { hardy: false, sharp: false, keen: false }, // tier-1 only (Batch 2)
+      talents: { hardy: false, sharp: false, keen: false, warm: false, keeper: false, swift: false, efficient: false }, // tier-1 + tier-2 (Batch 3)
       talentPanel: null, // open talent panel; the world holds still until dismissed
       nodes,
       stones,
@@ -245,15 +249,20 @@ export function createWorld(seed) {
     return EVENT_GOAL;
   }
 
-  /** Spend one talent point on a tier-1 talent (S1/C1/G1). Returns a short
-   *  result string for toasts/sounds. */
+  /** Spend a talent point. Tier-2 talents (S2/S3/C2/G2) need their
+   *  branch's tier-1 first. Returns a short result string. */
   function buyTalent(id) {
     const key = id === 'S1' || id === 's1' ? 'hardy'
       : id === 'C1' || id === 'c1' ? 'sharp'
-        : id === 'G1' || id === 'g1' ? 'keen' : id;
+        : id === 'G1' || id === 'g1' ? 'keen'
+          : id === 'S2' || id === 's2' ? 'warm'
+            : id === 'S3' || id === 's3' ? 'keeper'
+              : id === 'C2' || id === 'c2' ? 'swift'
+                : id === 'G2' || id === 'g2' ? 'efficient' : id;
     const def = TALENTS[key];
     if (!def) return { result: 'unknown', events: 0 };
     if (state.talents[key]) return { result: 'already', events: 0 };
+    if (def.needs && !state.talents[def.needs]) return { result: 'need-tier1', events: 0 };
     if (state.talentPoints < def.cost) return { result: 'need-points', events: 0 };
     state.talentPoints -= def.cost;
     state.talents[key] = true;
@@ -263,6 +272,41 @@ export function createWorld(seed) {
     }
     pushToast(`${def.name} learned!`, 'goal');
     return { result: 'bought', events: 0 };
+  }
+
+  /** Melee attack interval: Swift Hands (C2) swings 20% faster. */
+  function attackInterval() {
+    return PLAYER.attackCooldown * (state.talents.swift ? TALENTS.swift.attackMult : 1);
+  }
+
+  /** Bow arrow interval: Swift Hands (C2) shoots 20% faster too. */
+  function bowInterval() {
+    return WEAPONS.bow.cooldown * (state.talents.swift ? TALENTS.swift.attackMult : 1);
+  }
+
+  /** Sanity-drain multiplier: the Mothwing Cloak halves night, wisp and
+   *  poison-cloud sanity drain while it is worn. */
+  function sanityDrainMult() {
+    return state.armour === 'mothwing' ? ARMOUR.mothwing.sanityMult : 1;
+  }
+
+  /** Bench-craft cost with Efficient Hands (G2): -1 per material, min 1. */
+  function craftCost(kind) {
+    const base = COSTS[kind];
+    if (!base) return null;
+    if (!state.talents.efficient) return base;
+    const out = {};
+    for (const k of Object.keys(base)) out[k] = Math.max(1, base[k] - 1);
+    return out;
+  }
+
+  /** Seconds until a Nightwing's next swoop: 4-6 s, +2 s when a lit
+   *  campfire crackles near the keeper (it hesitates at the fire). */
+  function batSwoopInterval() {
+    const B = MONSTERS.bat;
+    const fire = nearestLitFire(state.player.x, state.player.y);
+    const hesitate = fire && fire.d <= B.fireHesitationRange ? B.fireHesitation : 0;
+    return B.swoopIntervalMin + rng() * (B.swoopIntervalMax - B.swoopIntervalMin) + hesitate;
   }
 
   /** Melee damage with the equipped weapon (+8 while Sharp Edge is learned).
@@ -385,6 +429,18 @@ export function createWorld(seed) {
       pushToast('The Grey Alpha falls! +1 Grey Pelt, Ember +20', 'goal');
       return completeGoal('alpha') | EVENT_GOAL;
     }
+    if (wolf.kind === 'wisp') {
+      state.inventory.wisp += MONSTERS.wisp.wisp;
+      addScore(MONSTERS.wisp.killScore, wolf.x, wolf.y);
+      pushToast(`Mist Wisp down! +${MONSTERS.wisp.wisp} wisp-light`, 'goal');
+      return 0;
+    }
+    if (wolf.kind === 'bat') {
+      state.inventory.wing += MONSTERS.bat.wing;
+      addScore(MONSTERS.bat.killScore, wolf.x, wolf.y);
+      pushToast(`Nightwing down! +${MONSTERS.bat.wing} bat wing`, 'goal');
+      return 0;
+    }
     if (wolf.kind === 'lurker') {
       state.inventory.root += MONSTERS.lurker.root;
       addScore(MONSTERS.lurker.killScore, wolf.x, wolf.y);
@@ -419,7 +475,7 @@ export function createWorld(seed) {
       ? WOLF.alphaDamage
       : state.day === 1 ? WOLF.damageNight1 : WOLF.damageNight2;
     if (state.meters.sanity < METERS.sanityLow) damage += WOLF.sanityLowBonus;
-    if (state.tools.cloak) damage = Math.max(3, damage - WOLF.cloakReduction);
+    if (state.armour === 'cloak') damage = Math.max(3, damage - WOLF.cloakReduction);
     return damage;
   }
 
@@ -435,9 +491,11 @@ export function createWorld(seed) {
     const stats = kind === 'boar' ? MONSTERS.boar
       : kind === 'moth' ? MONSTERS.moth
         : kind === 'lurker' ? MONSTERS.lurker
-          : kind === 'spitter' ? MONSTERS.spitter : null;
+          : kind === 'spitter' ? MONSTERS.spitter
+            : kind === 'wisp' ? MONSTERS.wisp
+              : kind === 'bat' ? MONSTERS.bat : null;
     const hp = kind === 'alpha' ? WOLF.alphaHp : stats ? stats.hp : WOLF.hp;
-    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : 'chase');
+    const mode = o.mode || (kind === 'boar' ? 'wander' : kind === 'lurker' ? 'burrowed' : kind === 'bat' ? 'circle' : 'chase');
     const wolf = {
       id: nextWolfId,
       kind,
@@ -481,6 +539,17 @@ export function createWorld(seed) {
       // Spore Shiv poison on this monster (3 s, -3/s, ignores armour).
       poisonT: 0,
       poisonDps: 0,
+      // Mist Wisp shriek state.
+      shriekT: 0,
+      // Nightwing swoop state: circles overhead, telegraphs, swoops,
+      // then sits grounded and hittable for 1 s.
+      circleT: kind === 'bat' ? batSwoopInterval() : 0,
+      telegraphT: 0,
+      lockX: x,
+      lockY: y,
+      swoopT: 0,
+      swoopHit: false,
+      groundedT: 0,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -523,11 +592,40 @@ export function createWorld(seed) {
       }
     }
     const total = count + (alpha ? 1 : 0) + moths;
+    // Night 2+ in the Wildwood or the Deep Isle: Mist Wisps drift in with
+    // the wave. Night 1 stays winnable — no wisps before night 2.
+    let wisps = 0;
+    let bats = 0;
+    if (night >= 2) {
+      const zone = zoneAt(state.player.x, state.player.y);
+      if (zone === 'wildwood' || zone === 'deep') {
+        wisps = night === 2 ? MONSTERS.wisp.waveNight2 : MONSTERS.wisp.waveLater;
+        for (let i = 0; i < wisps; i += 1) {
+          const angle = rng() * Math.PI * 2;
+          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          spawnWolf('wisp', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
+            { mode: 'chase', wave: true });
+        }
+      }
+      // Nightwings only hunt the Deep Isle: the keeper must choose to go there.
+      if (zone === 'deep') {
+        bats = night === 2 ? MONSTERS.bat.waveNight2 : MONSTERS.bat.waveLater;
+        for (let i = 0; i < bats; i += 1) {
+          const angle = rng() * Math.PI * 2;
+          const radius = WOLF.spawnRadiusMin + rng() * (WOLF.spawnRadiusMax - WOLF.spawnRadiusMin);
+          spawnWolf('bat', state.player.x + Math.cos(angle) * radius, state.player.y + Math.sin(angle) * radius,
+            { mode: 'circle', wave: true });
+        }
+      }
+    }
+    const totalAll = total + wisps + bats;
     const mothNote = moths > 0 ? ` + ${moths} moths by the fire` : '';
+    const wispNote = wisps > 0 ? ` + ${wisps} wisps` : '';
+    const batNote = bats > 0 ? ` + ${bats} nightwings` : '';
     state.banner = {
       text: state.signalBuilt
-        ? `The final wave comes for your light — ${total} wolves${mothNote}!`
-        : `Night ${night} — ${total} ${total === 1 ? 'wolf' : 'wolves'}${mothNote}`,
+        ? `The final wave comes for your light — ${totalAll} wolves${mothNote}${wispNote}${batNote}!`
+        : `Night ${night} — ${totalAll} ${totalAll === 1 ? 'wolf' : 'wolves'}${mothNote}${wispNote}${batNote}`,
       sub: state.signalBuilt ? 'Hold until dawn with the flame lit.' : 'The fire keeps them back. The Alpha does not care.',
       t: 0,
       dur: 4,
@@ -740,7 +838,8 @@ export function createWorld(seed) {
     if (!harmless) {
       wolf.diveT -= dt;
       const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
-      if (wolf.diveT <= 0 && dp < MO.diveRange) {
+      // The Lure Lamp holds the moths: they orbit the light and never dive.
+      if (wolf.diveT <= 0 && dp < MO.diveRange && !state.tools.lamp) {
         wolf.mode = 'dive';
         wolf.diveTime = MO.diveSeconds;
       } else if (wolf.diveT <= 0) {
@@ -861,6 +960,154 @@ export function createWorld(seed) {
     return 0;
   }
 
+  /** Mist Wisp: a flying sanity-drainer. It drifts in a straight line
+   *  (trees and rocks do not block it) at 160; inside 150 px of the keeper
+   *  it drains 2 sanity/s and never bites. At sanity 0 it shrieks for
+   *  -10 health, once per 8 s so it cannot chain-kill. A lit fire within
+   *  150 px — or the Lure Lamp within 200 px of the keeper — makes it
+   *  retreat, and while it retreats it does not drain. Killable by melee
+   *  and by bow arrows. */
+  function updateWisp(wolf, dt, harmless) {
+    const W = MONSTERS.wisp;
+    if (wolf.shriekT > 0) wolf.shriekT -= dt;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    if (harmless) {
+      const next = moveToward(wolf, state.player.x, state.player.y, W.driftSpeed * 0.5, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      return 0;
+    }
+    const fire = nearestLitFire(wolf.x, wolf.y);
+    const torchLit = state.tools.torch;
+    // A 30 px hysteresis margin: the wisp retreats until it is clearly
+    // outside the fire / lamp radius instead of hovering on the boundary
+    // (and on the edge of its 150 px drain range) and oscillating.
+    const fireFlee = W.fireFleeRange + 30;
+    const lampRepel = W.lampRepelRange + 30;
+    let flee = false;
+    let fx = 1; // fallback: due east, when the wisp sits exactly on the light
+    let fy = 0;
+    if (fire && fire.d < fireFlee) {
+      // Flee the fire itself.
+      if (fire.d > 0.01) {
+        fx = (wolf.x - fire.fire.x) / fire.d;
+        fy = (wolf.y - fire.fire.y) / fire.d;
+      }
+      flee = true;
+    } else if (torchLit && dp < fireFlee) {
+      // A torch-lit keeper is firelight too.
+      if (dp > 0.01) {
+        fx = (wolf.x - state.player.x) / dp;
+        fy = (wolf.y - state.player.y) / dp;
+      }
+      flee = true;
+    } else if (state.tools.lamp && dp < lampRepel) {
+      // The Lure Lamp repels it within 200 px of the keeper.
+      if (dp > 0.01) {
+        fx = (wolf.x - state.player.x) / dp;
+        fy = (wolf.y - state.player.y) / dp;
+      }
+      flee = true;
+    }
+    if (flee) {
+      const next = moveToward(wolf, wolf.x + fx * 100, wolf.y + fy * 100, W.driftSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      return 0;
+    }
+    // Drift straight at the keeper, through trees and rocks alike.
+    const next = moveToward(wolf, state.player.x, state.player.y, W.driftSpeed, dt);
+    wolf.x = next.x;
+    wolf.y = next.y;
+    const dp2 = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    if (dp2 < W.drainRange) {
+      state.meters.sanity = clamp(state.meters.sanity - W.drainSanity * sanityDrainMult() * dt, 0, METERS.max);
+      if (state.meters.sanity <= 0 && wolf.shriekT <= 0) {
+        wolf.shriekT = W.shriekCooldown;
+        pushToast('The wisp shrieks as your mind empties!', 'warn');
+        return damagePlayer(W.shriekDamage, 'wisp');
+      }
+    }
+    return 0;
+  }
+
+  /** Nightwing: circles high overhead (unhittable), locks on with a 0.6 s
+   *  red-line telegraph, swoops down at 420 dealing 9 on a pass-through,
+   *  then sits grounded and hittable for 1 s before climbing back up.
+   *  Near a lit campfire its swoop interval is +2 s. */
+  function updateBat(wolf, dt, harmless) {
+    const B = MONSTERS.bat;
+    if (harmless) {
+      // Title backdrop: circle overhead, never swoop.
+      wolf.orbitAngle += dt * (B.circleSpeed / B.circleRadius);
+      const ox = state.player.x + Math.cos(wolf.orbitAngle) * B.circleRadius;
+      const oy = state.player.y + Math.sin(wolf.orbitAngle) * B.circleRadius;
+      const next = moveToward(wolf, ox, oy, B.circleSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      return 0;
+    }
+    if (wolf.mode === 'circle') {
+      wolf.orbitAngle += dt * (B.circleSpeed / B.circleRadius);
+      const ox = state.player.x + Math.cos(wolf.orbitAngle) * B.circleRadius;
+      const oy = state.player.y + Math.sin(wolf.orbitAngle) * B.circleRadius;
+      const next = moveToward(wolf, ox, oy, B.circleSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      wolf.circleT -= dt;
+      if (wolf.circleT <= 0) {
+        wolf.mode = 'telegraph';
+        wolf.telegraphT = B.telegraph;
+        wolf.lockX = state.player.x;
+        wolf.lockY = state.player.y;
+      }
+      return 0;
+    }
+    if (wolf.mode === 'telegraph') {
+      wolf.telegraphT -= dt;
+      if (wolf.telegraphT <= 0) {
+        wolf.mode = 'swoop';
+        wolf.swoopT = 0;
+        wolf.swoopHit = false;
+      }
+      return 0;
+    }
+    if (wolf.mode === 'swoop') {
+      wolf.swoopT += dt;
+      const next = moveToward(wolf, wolf.lockX, wolf.lockY, B.swoopSpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      if (!wolf.swoopHit && dist(wolf.x, wolf.y, state.player.x, state.player.y) < 55) {
+        wolf.swoopHit = true;
+        const events = damagePlayer(B.swoopDamage, 'bat');
+        const dLock = dist(wolf.x, wolf.y, wolf.lockX, wolf.lockY);
+        if (dLock < 40 || wolf.swoopT > 1.5) {
+          wolf.mode = 'grounded';
+          wolf.groundedT = B.groundedSeconds;
+        }
+        return events;
+      }
+      if (dist(wolf.x, wolf.y, wolf.lockX, wolf.lockY) < 40 || wolf.swoopT > 1.5) {
+        wolf.mode = 'grounded';
+        wolf.groundedT = B.groundedSeconds;
+      }
+      return 0;
+    }
+    if (wolf.mode === 'grounded') {
+      // Hittable on the ground for 1 s, then it climbs back up to circle.
+      wolf.groundedT -= dt;
+      if (wolf.groundedT <= 0) {
+        wolf.mode = 'circle';
+        wolf.circleT = batSwoopInterval();
+      }
+      return 0;
+    }
+    // Any other mode (e.g. a staged 'stare'): fall back to circling.
+    wolf.mode = 'circle';
+    wolf.circleT = batSwoopInterval();
+    return 0;
+  }
+
   function updateWolf(wolf, dt, harmless) {
     if (wolf.biteT > 0) wolf.biteT -= dt;
     if (wolf.attackT > 0) wolf.attackT -= dt;
@@ -877,16 +1124,19 @@ export function createWorld(seed) {
     }
 
     if (wolf.tamed) {
+      // A circling / swooping Nightwing is out of reach: a tamed wolf
+      // ignores it and stays with the keeper instead of chasing the sky.
       const foe = nearestWolf(wolf.x, wolf.y, WOLF.tameRange, false);
-      if (foe) {
-        const next = moveToward(wolf, foe.x, foe.y, WOLF.tameSpeed, dt);
+      const reachableFoe = foe && foe.kind === 'bat' && foe.mode !== 'grounded' ? null : foe;
+      if (reachableFoe) {
+        const next = moveToward(wolf, reachableFoe.x, reachableFoe.y, WOLF.tameSpeed, dt);
         wolf.x = next.x;
         wolf.y = next.y;
-        if (dist(wolf.x, wolf.y, foe.x, foe.y) < 44 && wolf.attackT <= 0) {
+        if (dist(wolf.x, wolf.y, reachableFoe.x, reachableFoe.y) < 44 && wolf.attackT <= 0) {
           wolf.attackT = WOLF.tameAttackCooldown;
-          foe.hp -= WOLF.tameDamage;
-          foe.hitFlash = 1;
-          if (foe.hp <= 0) killWolf(foe);
+          reachableFoe.hp -= WOLF.tameDamage;
+          reachableFoe.hitFlash = 1;
+          if (reachableFoe.hp <= 0) killWolf(reachableFoe);
         }
       } else if (dist(wolf.x, wolf.y, state.player.x, state.player.y) > 120) {
         const next = moveToward(wolf, state.player.x, state.player.y, WOLF.tameSpeed * 0.9, dt);
@@ -902,6 +1152,9 @@ export function createWorld(seed) {
     // Batch 2 monsters run their own AI too.
     if (wolf.kind === 'lurker') return updateLurker(wolf, dt, harmless);
     if (wolf.kind === 'spitter') return updateSpitter(wolf, dt, harmless);
+    // Batch 3 monsters run their own AI too.
+    if (wolf.kind === 'wisp') return updateWisp(wolf, dt, harmless);
+    if (wolf.kind === 'bat') return updateBat(wolf, dt, harmless);
 
     if (wolf.mode === 'stare') {
       wolf.stareT -= dt;
@@ -1082,10 +1335,12 @@ export function createWorld(seed) {
     return readStone(best);
   }
 
-  /** Deal a ranged bow hit (damage already includes Sharp Edge). */
+  /** Deal a ranged bow hit (damage already includes Sharp Edge). A
+   *  Nightwing is only hittable on the ground, right after its swoop. */
   function dealRangedHit(wolf) {
+    if (wolf.kind === 'bat' && wolf.mode !== 'grounded') return { result: 'too-high', events: 0 };
     const damage = WEAPONS.bow.damage + (state.talents.sharp ? TALENTS.sharp.attack : 0);
-    state.player.attackT = WEAPONS.bow.cooldown;
+    state.player.attackT = bowInterval();
     state.player.chopAnim = 1;
     wolf.hp -= damage;
     wolf.hitFlash = 1;
@@ -1124,6 +1379,9 @@ export function createWorld(seed) {
       if (d < bestD) { bestD = d; best = wolf; }
     }
     if (!best) return { result: 'nothing', events: 0 };
+    // A Nightwing circling, telegraphing or swooping is out of reach — only
+    // the 1 s grounded window after a swoop can be hit, melee or arrow.
+    if (best.kind === 'bat' && best.mode !== 'grounded') return { result: 'too-high', events: 0 };
     const dp = dist(state.player.x, state.player.y, best.x, best.y);
     // Thorn Bow: a click beyond melee range fires an arrow instead.
     if (state.weapon === 'bow' && dp > PLAYER.attackRange && dp <= WEAPONS.bow.range) {
@@ -1133,8 +1391,9 @@ export function createWorld(seed) {
     if (dp > PLAYER.attackRange) return { result: 'too-far', events: 0 };
     if (state.player.attackT > 0) return { result: 'cooldown', events: 0 };
     // Melee swings at the normal cadence whatever the weapon — the bow's
-    // 1.2 s cadence is for arrows, not for swinging it up close.
-    state.player.attackT = PLAYER.attackCooldown;
+    // 1.2 s cadence is for arrows, not for swinging it up close. Swift
+    // Hands (C2) shortens the swing by 20%.
+    state.player.attackT = attackInterval();
     state.player.chopAnim = 1;
     best.hp -= meleeDamage();
     best.hitFlash = 1;
@@ -1236,10 +1495,22 @@ export function createWorld(seed) {
   }
 
   function tryCraft(kind) {
-    const cost = COSTS[kind];
-    if (!cost || (kind !== 'hatchet' && kind !== 'cloak' && kind !== 'torch' && kind !== 'bow' && kind !== 'shiv')) {
+    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp'];
+    const cost = craftCost(kind);
+    if (!cost || !allowed.includes(kind)) {
       return { result: 'unknown', events: 0 };
     }
+    // Armour is one at a time: owning both cloaks, re-crafting one just
+    // re-equips it free — crafting the Mothwing Cloak replaces the Thorn
+    // Cloak (and back again), the two protections never stack.
+    if ((kind === 'cloak' || kind === 'mothwing') && state.tools[kind]) {
+      if (state.armour === kind) return { result: 'already', events: 0 };
+      state.armour = kind;
+      pushToast(`${kind === 'cloak' ? 'Thorn Cloak' : 'Mothwing Cloak'} equipped.`, 'info');
+      return { result: 'equipped', events: 0 };
+    }
+    // The Lure Lamp is an accessory (up to 2 slots; the first accessory).
+    if (kind === 'lamp' && state.tools.lamp) return { result: 'already', events: 0 };
     // Re-equipping a weapon already owned (e.g. back to the Hatchet after
     // the Bow) costs nothing — only the first craft pays.
     if (state.tools[kind]) {
@@ -1257,13 +1528,15 @@ export function createWorld(seed) {
     pay(cost);
     state.tools[kind] = true;
     if (kind === 'hatchet' || kind === 'bow' || kind === 'shiv') state.weapon = kind; // one weapon at a time
+    if (kind === 'cloak' || kind === 'mothwing') state.armour = kind; // one armour at a time
+    if (kind === 'lamp' && state.accessories.length < 2) state.accessories.push('lamp');
     let events = completeGoal('tool');
     if (!state.discoveredCraft) {
       state.discoveredCraft = true;
       addScore(GATHER.discoveryBonus, state.player.x, state.player.y - 30);
       pushToast(`First craft! +${GATHER.discoveryBonus}`, 'info');
     }
-    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv' };
+    const names = { hatchet: 'Ember Hatchet', cloak: 'Thorn Cloak', torch: 'Ember Torch', bow: 'Thorn Bow', shiv: 'Spore Shiv', mothwing: 'Mothwing Cloak', lamp: 'Lure Lamp' };
     pushToast(`${names[kind]} crafted.`, 'goal');
     return { result: 'crafted', events };
   }
@@ -1314,6 +1587,14 @@ export function createWorld(seed) {
       state.inventory.glowdust -= 1;
       state.meters.ember = clamp(state.meters.ember + METERS.glowdustEmber, 0, METERS.max);
       pushToast('Glowdust feeds the Ember! +6', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    // A wisp-light feeds the Ember +15 — the eat/use path for the drop:
+    // Q spends it like glowdust when there is no wood or glowdust left.
+    if (state.inventory.wisp >= 1) {
+      state.inventory.wisp -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.wispEmber, 0, METERS.max);
+      pushToast('Wisp-light feeds the Ember! +15', 'info');
       return { result: 'fed', events: completeGoal('feed') };
     }
     return { result: 'need-wood', events: 0 };
@@ -1536,20 +1817,25 @@ export function createWorld(seed) {
       const emberRate = (state.phase === 'night' ? METERS.emberNight : state.phase === 'dusk' ? METERS.emberDusk : METERS.emberDay)
         * (zone === 'deep' && !state.tools.torch ? METERS.emberDeepMultiplier : 1)
         * (state.tools.torch ? METERS.emberTorchMultiplier : 1)
-        * (state.stoneBlessing ? 0.85 : 1);
+        * (state.stoneBlessing ? 0.85 : 1)
+        * (state.talents.keeper ? TALENTS.keeper.emberMult : 1); // Keeper's Light (S3): Ember -20%
       m.ember = clamp(m.ember - emberRate * dt, 0, METERS.max);
-      m.hunger = clamp(m.hunger - METERS.hungerDrain * dt, 0, METERS.max);
+      // Warm Blood (S2): hunger drains 25% slower.
+      m.hunger = clamp(m.hunger - METERS.hungerDrain * (state.talents.warm ? TALENTS.warm.hungerMult : 1) * dt, 0, METERS.max);
       if (player.sprinting) {
         m.stamina = clamp(m.stamina - (state.day === 1 ? METERS.sprintStaminaDay1 : METERS.sprintStamina) * dt, 0, METERS.max);
       } else {
         m.stamina = clamp(m.stamina + METERS.staminaRegen * dt, 0, METERS.max);
       }
-      let sanityRate = state.phase === 'night' ? -METERS.sanityNight : state.phase === 'dusk' ? -METERS.sanityDusk : METERS.sanityDay;
-      if (m.ember < 30) sanityRate -= METERS.sanityLowEmber;
+      // The Mothwing Cloak halves every sanity drain (night, low Ember,
+      // wolf dread); firelight restore and daylight restore are untouched.
+      const drainMult = sanityDrainMult();
+      let sanityRate = state.phase === 'night' ? -METERS.sanityNight * drainMult : state.phase === 'dusk' ? -METERS.sanityDusk * drainMult : METERS.sanityDay;
+      if (m.ember < 30) sanityRate -= METERS.sanityLowEmber * drainMult;
       // Only wolves and the Alpha unset the keeper; boars and moths do not.
       const wolfNear = state.wolves.some((w) => !w.tamed && (w.kind === 'wolf' || w.kind === 'alpha')
         && dist(w.x, w.y, player.x, player.y) < 300);
-      if (wolfNear) sanityRate -= METERS.sanityWolfNear;
+      if (wolfNear) sanityRate -= METERS.sanityWolfNear * drainMult;
       const nearFire = nearestLitFire(player.x, player.y);
       if (nearFire && nearFire.d <= 200) sanityRate += METERS.sanityFire;
       m.sanity = clamp(m.sanity + sanityRate * dt, 0, METERS.max);
@@ -1576,7 +1862,8 @@ export function createWorld(seed) {
         const inCloud = state.clouds.some((c) => dist(player.x, player.y, c.x, c.y) < MONSTERS.spitter.cloudRadius);
         if (inCloud) {
           m.health -= MONSTERS.spitter.cloudHealth * dt;
-          m.sanity = clamp(m.sanity - MONSTERS.spitter.cloudSanity * dt, 0, METERS.max);
+          // The Mothwing Cloak halves the cloud's sanity drain too.
+          m.sanity = clamp(m.sanity - MONSTERS.spitter.cloudSanity * sanityDrainMult() * dt, 0, METERS.max);
           if (m.health <= 0) {
             if (!state.lastStandUsed) {
               state.lastStandUsed = true;
@@ -1658,7 +1945,12 @@ export function createWorld(seed) {
     state.whisper = state.sanityFray;
     state.isNight = state.phase === 'night';
     state.night = state.isNight;
-    state.lightRadius = Math.min(300, 90 + state.meters.ember * 1.5 + (state.tools.torch ? 40 : 0));
+    // Ember light pool: torch +40, the Lure Lamp +40% more, and the
+    // Mothwing Cloak widens it 10% at night (night vision) — capped at 300.
+    let light = 90 + state.meters.ember * 1.5 + (state.tools.torch ? 40 : 0);
+    if (state.tools.lamp) light *= LAMP.lightMult;
+    if (state.armour === 'mothwing' && state.isNight) light *= ARMOUR.mothwing.nightVision;
+    state.lightRadius = Math.min(300, light);
     state.summary = {
       nights: state.nightsSurvived,
       friends: state.friends,
