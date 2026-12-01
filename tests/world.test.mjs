@@ -1065,3 +1065,148 @@ test('gather results name the node kind (rock -> mine, bush -> pick)', () => {
   assert.equal(r.result, 'gathered');
   assert.equal(r.kind, 'rock');
 });
+
+// ---- Batch 1 monsters: Thornback Boar + Cinder Moth swarm ----
+
+test('boar: paws the ground 0.8 s, charges, and stuns on a tree', () => {
+  const world = createWorld(61);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10); // day
+  // The guaranteed tree at (1295, 1160); boar 300 px west of it, keeper
+  // 255 px east of the boar (inside the 260 px sense range).
+  const boar = world.spawnWolf('boar', 995, 1160, { mode: 'wander' });
+  state.player.x = 1250;
+  state.player.y = 1160;
+  assert.equal(boar.hp, 90);
+  assert.equal(boar.mode, 'wander');
+
+  stepSeconds(world, 0.5);
+  assert.equal(boar.mode, 'windup', 'inside 260 px the boar should paw the ground');
+  stepSeconds(world, 0.5);
+  assert.equal(boar.mode, 'charge', 'after the 0.8 s telegraph the boar charges');
+
+  // The keeper steps aside (north) so the locked charge runs into the tree.
+  state.player.x = 1200;
+  state.player.y = 900;
+  stepSeconds(world, 1.5);
+  assert.equal(boar.mode, 'stun', 'a charge into a tree should stun the boar');
+  assert.ok(boar.stunT > 0 && boar.stunT <= 1.5);
+  stepSeconds(world, 2);
+  assert.equal(boar.mode, 'wander', 'the stun should wear off after 1.5 s');
+});
+
+test('boar drops 2 meat + 1 fibre; cooked meat restores 100 hunger', () => {
+  const world = createWorld(62);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(10);
+  state.tools.hatchet = true; // 46 damage a hit: two hits kill a 90 HP boar
+  const boar = world.spawnWolf('boar', state.player.x + 60, state.player.y, { mode: 'wander' });
+  let result = '';
+  for (let hit = 0; hit < 3; hit += 1) {
+    boar.x = state.player.x + 60;
+    boar.y = state.player.y;
+    state.player.attackT = 0;
+    result = world.tryAttackAt(boar.x, boar.y).result;
+    stepSeconds(world, 0.5);
+    if (result === 'killed') break;
+  }
+  assert.equal(result, 'killed');
+  assert.equal(state.inventory.meat, 2);
+  assert.equal(state.inventory.fibre, 1);
+  assert.ok(state.score >= 15, `boar kill should pay +15, score is ${state.score}`);
+  assert.equal(state.wolves.includes(boar), false);
+
+  // Cook the meat by the campfire: no berries needed.
+  state.inventory.berries = 0;
+  world.stageGive({ wood: 8, stone: 5 });
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  state.meters.hunger = 20;
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.inventory.meat, 1);
+  assert.equal(state.meters.hunger, 100); // 20 + 100, capped
+});
+
+test('day-1 boars spawn near the Wildwood edge, never near the spawn point', () => {
+  const world = createWorld(65);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  stepSeconds(world, 19); // first boar arrives ~18 s into day 1
+  const boars = state.wolves.filter((w) => w.kind === 'boar');
+  assert.ok(boars.length >= 1, 'a boar should have spawned by 19 s');
+  assert.ok(boars.length <= 2, `day 1 caps at 2 boars, got ${boars.length}`);
+  for (const b of boars) {
+    const dCentre = Math.hypot(b.x - 1200, b.y - 1200);
+    assert.ok(dCentre > 700, `day-1 boar should spawn near the Wildwood edge, at ${dCentre} px from the centre`);
+  }
+  // No boar spawns at night.
+  world.stageSetTime(120);
+  const nightBoars = state.wolves.filter((w) => w.kind === 'boar').length;
+  stepSeconds(world, 30);
+  assert.equal(state.wolves.filter((w) => w.kind === 'boar').length, nightBoars);
+});
+
+test('moth swarm spawns near firelight at dusk and dives to peck', () => {
+  const world = createWorld(63);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stagePlace('campfire', 1200, 1200); // lit fire at the keeper's feet
+  world.stageSetTime(79); // one second before dusk
+  stepSeconds(world, 2); // dusk: the night-1 wave spawns
+  const moths = state.wolves.filter((w) => w.kind === 'moth');
+  assert.equal(moths.length, 2, 'night 1 brings a small moth swarm, not a full one');
+  for (const m of moths) {
+    assert.equal(m.hp, 8);
+    const dFire = Math.hypot(m.x - 1200, m.y - 1200);
+    assert.ok(dFire <= 300, `moth should spawn within 300 px of the fire, at ${dFire}`);
+  }
+
+  // Force one dive: that moth's timer spent, the rest held back, keeper
+  // standing by the fire at night with sanity pinned at 0 so health regen
+  // cannot mask the peck.
+  world.stageSetTime(120); // night: firelight no longer restores sanity
+  moths[0].diveT = 0;
+  for (let i = 1; i < moths.length; i += 1) moths[i].diveT = 99;
+  state.meters.sanity = 0;
+  state.meters.health = 100;
+  stepSeconds(world, 2);
+  assert.equal(state.meters.health, 98, 'one diving moth pecks for exactly 2');
+});
+
+test('moth drops glowdust; glowdust feeds the Ember +6 when out of wood', () => {
+  const world = createWorld(64);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageSetTime(120); // night
+  const moth = world.spawnWolf('moth', state.player.x + 60, state.player.y, { mode: 'chase' });
+  state.player.attackT = 0;
+  assert.equal(world.tryAttackAt(moth.x, moth.y).result, 'killed'); // one bare hit (34) kills an 8 HP moth
+  assert.equal(state.inventory.glowdust, 1);
+  assert.ok(state.score >= 2, `moth kill should pay +2, score is ${state.score}`);
+
+  // Wood first: Q spends wood while there is any.
+  state.meters.ember = 50;
+  state.inventory.wood = 1;
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 62);
+  assert.equal(state.inventory.wood, 0);
+  assert.equal(state.inventory.glowdust, 1);
+
+  // Out of wood, glowdust feeds the Ember +6 a dust.
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 68);
+  assert.equal(state.inventory.glowdust, 0);
+  assert.equal(world.feedEmber().result, 'need-wood');
+});
+
+test('no moths without firelight: a dark night-1 wave is wolves only', () => {
+  const world = createWorld(66);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // No campfire anywhere: dusk brings the wolves and nothing else.
+  world.stageSetTime(79);
+  stepSeconds(world, 2);
+  assert.equal(state.wolves.filter((w) => w.kind === 'moth').length, 0);
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 2);
+});

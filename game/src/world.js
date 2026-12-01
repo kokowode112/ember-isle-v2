@@ -11,13 +11,13 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt} (also state.inv), tools
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust} (also state.inv), tools
 // {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush'|'stone',x,y,
 // alive,active,regrowT,variant,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
 // [{kind 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves
-// [{id,kind 'wolf'|'alpha',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
-// 'flee'|'tamed',state (mirror; tamed reads 'chase'),facing,hitFlash,
+// [{id,kind 'wolf'|'alpha'|'boar'|'moth',alpha,x,y,hp,maxHp,mode 'stare'|'chase'|'wander'|
+// 'flee'|'tamed'|'windup'|'charge'|'stun'|'dive',state (mirror; tamed reads 'chase'),facing,hitFlash,
 // stareT,wave,tamed,biteT,attackT,fleeT,aggro,wanderX,wanderY,wanderT,
 // lungeT,lungeWindup}], particles [], goals [{id,label,done}] (+10 each),
 // quest (=starter) [{id,label,done}], score, streak, woodGathered, friends,
@@ -40,7 +40,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, PHASE_DAY_END,
+  BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, MONSTERS, PHASE_DAY_END,
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, STARTER_QUEST, STONE_TEXTS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -146,7 +146,7 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: ISLAND.centre, y: ISLAND.centre, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0 },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0 },
       tools: { hatchet: false, cloak: false, torch: false },
       nodes,
       stones,
@@ -171,6 +171,7 @@ export function createWorld(seed) {
       rescuePending: false,
       eventsSeen: 0,
       nextEventAt: EVENTS.firstMin + rng() * (EVENTS.firstMax - EVENTS.firstMin),
+      nextBoarAt: 18, // daytime boar director: first boar ~18 s into day 1
       lastStandUsed: false,
       outcome: null,
       outcomeReason: '',
@@ -340,6 +341,19 @@ export function createWorld(seed) {
       pushToast('The Grey Alpha falls! +1 Grey Pelt, Ember +20', 'goal');
       return completeGoal('alpha') | EVENT_GOAL;
     }
+    if (wolf.kind === 'boar') {
+      state.inventory.meat += MONSTERS.boar.meat;
+      state.inventory.fibre += MONSTERS.boar.fibre;
+      addScore(MONSTERS.boar.killScore, wolf.x, wolf.y);
+      pushToast(`Thornback Boar down! +${MONSTERS.boar.meat} meat, +${MONSTERS.boar.fibre} fibre`, 'goal');
+      return 0;
+    }
+    if (wolf.kind === 'moth') {
+      state.inventory.glowdust += MONSTERS.moth.glowdust;
+      addScore(MONSTERS.moth.killScore, wolf.x, wolf.y);
+      pushToast('Cinder Moth down! +1 glowdust', 'info');
+      return 0;
+    }
     addScore(WOLF.killScore, wolf.x, wolf.y);
     return 0;
   }
@@ -362,16 +376,19 @@ export function createWorld(seed) {
   // -- wolves --
   function spawnWolf(kind, x, y, opts) {
     const o = opts || {};
+    const stats = kind === 'boar' ? MONSTERS.boar : kind === 'moth' ? MONSTERS.moth : null;
+    const hp = kind === 'alpha' ? WOLF.alphaHp : stats ? stats.hp : WOLF.hp;
+    const mode = o.mode || (kind === 'boar' ? 'wander' : 'chase');
     const wolf = {
       id: nextWolfId,
       kind,
       alpha: kind === 'alpha',
       x,
       y,
-      hp: kind === 'alpha' ? WOLF.alphaHp : WOLF.hp,
-      maxHp: kind === 'alpha' ? WOLF.alphaHp : WOLF.hp,
-      mode: o.mode || 'chase',
-      state: o.mode || 'chase',
+      hp,
+      maxHp: hp,
+      mode,
+      state: mode,
       facing: Math.atan2(state.player.y - y, state.player.x - x),
       hitFlash: 0,
       stareT: o.stareT || 0,
@@ -386,6 +403,16 @@ export function createWorld(seed) {
       wanderX: x,
       wanderY: y,
       wanderT: 0,
+      // Boar charge state.
+      windupT: 0,
+      stunT: 0,
+      chargeDirX: 0,
+      chargeDirY: 0,
+      chargeDist: 0,
+      // Moth orbit / dive state.
+      orbitAngle: rng() * Math.PI * 2,
+      diveT: 2 + rng() * 3,
+      diveTime: 0,
     };
     nextWolfId += 1;
     state.wolves.push(wolf);
@@ -412,15 +439,51 @@ export function createWorld(seed) {
       spawnWolf('alpha', state.player.x + Math.cos(angle) * 700, state.player.y + Math.sin(angle) * 700,
         { mode: 'stare', stareT: WOLF.stareSeconds, wave: true });
     }
-    const total = count + (alpha ? 1 : 0);
+    // Cinder Moths gather at the nearest firelight from night 1: a small
+    // swarm on night 1 (the night must stay winnable), a full swarm later.
+    // No fire, no moths.
+    let moths = 0;
+    const fire = nearestLitFire(state.player.x, state.player.y);
+    if (fire) {
+      moths = night === 1 ? MONSTERS.moth.night1Count
+        : MONSTERS.moth.swarmMin + Math.floor(rng() * (MONSTERS.moth.swarmMax - MONSTERS.moth.swarmMin + 1));
+      for (let i = 0; i < moths; i += 1) {
+        const angle = rng() * Math.PI * 2;
+        const radius = 80 + rng() * 70;
+        spawnWolf('moth', fire.fire.x + Math.cos(angle) * radius, fire.fire.y + Math.sin(angle) * radius,
+          { mode: 'chase', wave: true });
+      }
+    }
+    const total = count + (alpha ? 1 : 0) + moths;
+    const mothNote = moths > 0 ? ` + ${moths} moths by the fire` : '';
     state.banner = {
       text: state.signalBuilt
-        ? `The final wave comes for your light — ${total} wolves!`
-        : `Night ${night} — ${total} ${total === 1 ? 'wolf' : 'wolves'}`,
+        ? `The final wave comes for your light — ${total} wolves${mothNote}!`
+        : `Night ${night} — ${total} ${total === 1 ? 'wolf' : 'wolves'}${mothNote}`,
       sub: state.signalBuilt ? 'Hold until dawn with the flame lit.' : 'The fire keeps them back. The Alpha does not care.',
       t: 0,
       dur: 4,
     };
+  }
+
+  /** Daytime ambient boars: one spawns near the Wildwood edge (850-950 px
+   *  from the centre — never near the keeper's spawn point) while the cap
+   *  allows. Day 1 caps at 2. */
+  function spawnBoarAmbient() {
+    const B = MONSTERS.boar;
+    const cap = state.day === 1 ? B.day1Cap : B.cap;
+    let boars = 0;
+    for (const w of state.wolves) if (w.kind === 'boar') boars += 1;
+    if (boars >= cap) return;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = B.spawnRingMin + rng() * (B.spawnRingMax - B.spawnRingMin);
+      const x = ISLAND.centre + Math.cos(angle) * radius;
+      const y = ISLAND.centre + Math.sin(angle) * radius;
+      if (dist(x, y, state.player.x, state.player.y) < 450) continue;
+      spawnWolf('boar', x, y, { mode: 'wander' });
+      return;
+    }
   }
 
   function wolfSpeed(wolf) {
@@ -461,6 +524,145 @@ export function createWorld(seed) {
     return { x: fire.x + (dx / len) * ring, y: fire.y + (dy / len) * ring };
   }
 
+  /** A spike trap springs on the first monster to step on it. Returns true
+   *  when a trap sprang (the monster may have died from it). */
+  function checkTrap(wolf) {
+    for (let i = state.structures.length - 1; i >= 0; i -= 1) {
+      const s = state.structures[i];
+      if (s.kind !== 'trap') continue;
+      if (dist(wolf.x, wolf.y, s.x, s.y) < WOLF.trapTrigger) {
+        state.structures.splice(i, 1);
+        wolf.hp -= WOLF.trapDamage;
+        wolf.hitFlash = 1;
+        pushToast('A spike trap springs!', 'info');
+        if (wolf.hp <= 0) killWolf(wolf);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Thornback Boar: grazes slowly; within 260 px it paws the ground 0.8 s,
+   *  then charges straight. A charge that hits a tree, a rock or the shore
+   *  stuns it for 1.5 s; it gives up past 400 px. Charges by day only. */
+  function updateBoar(wolf, dt, harmless) {
+    const B = MONSTERS.boar;
+    const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+    const canCharge = !harmless && (state.phase === 'day' || state.phase === 'dusk');
+
+    if (wolf.mode === 'stun') {
+      wolf.stunT -= dt;
+      if (wolf.stunT <= 0) wolf.mode = 'wander';
+      return 0;
+    }
+    if (wolf.mode === 'windup') {
+      wolf.windupT -= dt;
+      if (!canCharge || dp > B.stopRange) { wolf.mode = 'wander'; return 0; }
+      if (wolf.windupT <= 0) {
+        const d = dp || 1;
+        wolf.chargeDirX = (state.player.x - wolf.x) / d;
+        wolf.chargeDirY = (state.player.y - wolf.y) / d;
+        wolf.chargeDist = 0;
+        wolf.mode = 'charge';
+      }
+      return 0;
+    }
+    if (wolf.mode === 'charge') {
+      const stepLen = B.chargeSpeed * dt;
+      const nx = wolf.x + wolf.chargeDirX * stepLen;
+      const ny = wolf.y + wolf.chargeDirY * stepLen;
+      wolf.chargeDist += stepLen;
+      let hit = dist(nx, ny, ISLAND.centre, ISLAND.centre) > ISLAND.edge - 20;
+      if (!hit) {
+        for (const n of state.nodes) {
+          if (!n.alive || (n.kind !== 'tree' && n.kind !== 'rock')) continue;
+          if (dist(nx, ny, n.x, n.y) < 30) { hit = true; break; }
+        }
+      }
+      wolf.x = nx;
+      wolf.y = ny;
+      if (hit) {
+        wolf.mode = 'stun';
+        wolf.stunT = B.stun;
+        return 0;
+      }
+      checkTrap(wolf);
+      if (!state.wolves.includes(wolf)) return 0;
+      const dp2 = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+      if (dp2 < 55 && wolf.biteT <= 0) {
+        wolf.biteT = WOLF.biteCooldown;
+        wolf.mode = 'wander';
+        return damagePlayer(B.chargeDamage, 'boar');
+      }
+      if (wolf.chargeDist > B.chargeMaxDist || dp2 > B.stopRange) wolf.mode = 'wander';
+      return 0;
+    }
+    // Wander / graze; a close keeper by day triggers the windup.
+    if (canCharge && dp <= B.senseRange) {
+      wolf.mode = 'windup';
+      wolf.windupT = B.windup;
+      return 0;
+    }
+    wolf.wanderT -= dt;
+    if (wolf.wanderT <= 0) {
+      wolf.wanderT = 2 + rng() * 3;
+      wolf.wanderX = clamp(wolf.x + (rng() - 0.5) * 240, 60, ISLAND.size - 60);
+      wolf.wanderY = clamp(wolf.y + (rng() - 0.5) * 240, 60, ISLAND.size - 60);
+    }
+    const next = moveToward(wolf, wolf.wanderX, wolf.wanderY, B.walkSpeed, dt);
+    wolf.x = next.x;
+    wolf.y = next.y;
+    checkTrap(wolf);
+    return 0;
+  }
+
+  /** Cinder Moth: orbits the nearest firelight (or the keeper, with no
+   *  fire), and takes turns diving to peck. One hit kills one. */
+  function updateMoth(wolf, dt, harmless) {
+    const MO = MONSTERS.moth;
+    const found = nearestLitFire(wolf.x, wolf.y);
+    const ax = found ? found.fire.x : state.player.x;
+    const ay = found ? found.fire.y : state.player.y;
+
+    if (wolf.mode === 'dive') {
+      wolf.diveTime -= dt;
+      const next = moveToward(wolf, state.player.x, state.player.y, MO.flySpeed, dt);
+      wolf.x = next.x;
+      wolf.y = next.y;
+      const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+      if (dp < 50 && wolf.biteT <= 0) {
+        wolf.biteT = WOLF.biteCooldown;
+        wolf.mode = 'chase';
+        wolf.diveT = MO.diveIntervalMin + rng() * (MO.diveIntervalMax - MO.diveIntervalMin);
+        return damagePlayer(MO.peckDamage, 'moth');
+      }
+      if (wolf.diveTime <= 0 || dp > 320) {
+        wolf.mode = 'chase';
+        wolf.diveT = MO.diveIntervalMin + rng() * (MO.diveIntervalMax - MO.diveIntervalMin);
+      }
+      return 0;
+    }
+
+    // Orbit the anchor; the dive timer only runs in a real game.
+    wolf.orbitAngle += dt * MO.orbitSpeed;
+    const ox = ax + Math.cos(wolf.orbitAngle) * MO.orbitRadius;
+    const oy = ay + Math.sin(wolf.orbitAngle) * MO.orbitRadius;
+    const next = moveToward(wolf, ox, oy, MO.flySpeed, dt);
+    wolf.x = next.x;
+    wolf.y = next.y;
+    if (!harmless) {
+      wolf.diveT -= dt;
+      const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
+      if (wolf.diveT <= 0 && dp < MO.diveRange) {
+        wolf.mode = 'dive';
+        wolf.diveTime = MO.diveSeconds;
+      } else if (wolf.diveT <= 0) {
+        wolf.diveT = 1 + rng() * 2;
+      }
+    }
+    return 0;
+  }
+
   function updateWolf(wolf, dt, harmless) {
     if (wolf.biteT > 0) wolf.biteT -= dt;
     if (wolf.attackT > 0) wolf.attackT -= dt;
@@ -485,6 +687,10 @@ export function createWorld(seed) {
       }
       return 0;
     }
+
+    // Batch 1 monsters run their own AI (boars cannot be tamed).
+    if (wolf.kind === 'boar') return updateBoar(wolf, dt, harmless);
+    if (wolf.kind === 'moth') return updateMoth(wolf, dt, harmless);
 
     if (wolf.mode === 'stare') {
       wolf.stareT -= dt;
@@ -552,18 +758,8 @@ export function createWorld(seed) {
     wolf.y = kept.y;
 
     // Traps spring on the first wolf to step on one.
-    for (let i = state.structures.length - 1; i >= 0; i -= 1) {
-      const s = state.structures[i];
-      if (s.kind !== 'trap') continue;
-      if (dist(wolf.x, wolf.y, s.x, s.y) < WOLF.trapTrigger) {
-        state.structures.splice(i, 1);
-        wolf.hp -= WOLF.trapDamage;
-        wolf.hitFlash = 1;
-        pushToast('A spike trap springs!', 'info');
-        if (wolf.hp <= 0) killWolf(wolf);
-        break;
-      }
-    }
+    checkTrap(wolf);
+    if (!state.wolves.includes(wolf)) return 0; // the trap killed it
 
     // Only a hunting wolf bites.
     if (!state.outcome && hunting && dist(wolf.x, wolf.y, state.player.x, state.player.y) < WOLF.biteRange && wolf.biteT <= 0) {
@@ -800,27 +996,52 @@ export function createWorld(seed) {
 
   function cookMeal() {
     if (!nearStructure('campfire', PLAYER.cookRange)) return { result: 'need-fire', events: 0 };
-    if (state.inventory.berries < 2) return { result: 'need-berries', events: 0 };
-    state.inventory.berries -= 2;
-    state.meters.hunger = clamp(state.meters.hunger + METERS.mealHunger, 0, METERS.max);
-    state.meters.health = clamp(state.meters.health + METERS.mealHealth, 0, METERS.max);
-    state.meters.sanity = clamp(state.meters.sanity + METERS.mealSanity, 0, METERS.max);
-    addScore(5, state.player.x, state.player.y - 30);
-    pushToast('Cooked meal! +80 hunger, +12 health, +12 sanity.', 'info');
-    return { result: 'cooked', events: 0 };
+    if (state.inventory.berries >= 2) {
+      state.inventory.berries -= 2;
+      state.meters.hunger = clamp(state.meters.hunger + METERS.mealHunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + METERS.mealHealth, 0, METERS.max);
+      state.meters.sanity = clamp(state.meters.sanity + METERS.mealSanity, 0, METERS.max);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast('Cooked meal! +80 hunger, +12 health, +12 sanity.', 'info');
+      return { result: 'cooked', events: 0 };
+    }
+    if (state.inventory.meat >= 1) {
+      state.inventory.meat -= 1;
+      state.meters.hunger = clamp(state.meters.hunger + METERS.meatHunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + METERS.meatHealth, 0, METERS.max);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast('Cooked boar meat! +100 hunger, +8 health.', 'info');
+      return { result: 'cooked', events: 0 };
+    }
+    return { result: 'need-berries', events: 0 };
   }
 
   function feedEmber() {
-    if (state.inventory.wood < 1) return { result: 'need-wood', events: 0 };
-    state.inventory.wood -= 1;
-    state.meters.ember = clamp(state.meters.ember + METERS.feedEmber, 0, METERS.max);
-    pushToast('The Ember flares! +12', 'info');
-    return { result: 'fed', events: completeGoal('feed') };
+    if (state.inventory.wood >= 1) {
+      state.inventory.wood -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.feedEmber, 0, METERS.max);
+      pushToast('The Ember flares! +12', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.glowdust >= 1) {
+      state.inventory.glowdust -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.glowdustEmber, 0, METERS.max);
+      pushToast('Glowdust feeds the Ember! +6', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    return { result: 'need-wood', events: 0 };
   }
 
   function befriendWolf() {
-    const wolf = nearestWolf(state.player.x, state.player.y, PLAYER.befriendRange, false);
-    if (!wolf || wolf.kind === 'alpha') return { result: 'no-wolf', events: 0 };
+    // Only ordinary wolves can be befriended — never the Alpha, a boar or a moth.
+    let wolf = null;
+    let bestD = PLAYER.befriendRange;
+    for (const w of state.wolves) {
+      if (w.tamed || w.kind !== 'wolf') continue;
+      const d = dist(state.player.x, state.player.y, w.x, w.y);
+      if (d < bestD) { bestD = d; wolf = w; }
+    }
+    if (!wolf) return { result: 'no-wolf', events: 0 };
     if (state.inventory.berries < 2) return { result: 'need-berries', events: 0 };
     state.inventory.berries -= 2;
     wolf.tamed = true;
@@ -1038,7 +1259,10 @@ export function createWorld(seed) {
       }
       let sanityRate = state.phase === 'night' ? -METERS.sanityNight : state.phase === 'dusk' ? -METERS.sanityDusk : METERS.sanityDay;
       if (m.ember < 30) sanityRate -= METERS.sanityLowEmber;
-      if (nearestWolf(player.x, player.y, 300, false)) sanityRate -= METERS.sanityWolfNear;
+      // Only wolves and the Alpha unset the keeper; boars and moths do not.
+      const wolfNear = state.wolves.some((w) => !w.tamed && (w.kind === 'wolf' || w.kind === 'alpha')
+        && dist(w.x, w.y, player.x, player.y) < 300);
+      if (wolfNear) sanityRate -= METERS.sanityWolfNear;
       const nearFire = nearestLitFire(player.x, player.y);
       if (nearFire && nearFire.d <= 200) sanityRate += METERS.sanityFire;
       m.sanity = clamp(m.sanity + sanityRate * dt, 0, METERS.max);
@@ -1062,6 +1286,12 @@ export function createWorld(seed) {
 
       // -- island-event director --
       if (state.elapsed >= state.nextEventAt) events |= fireEvent();
+
+      // -- daytime boar director --
+      if (state.phase === 'day' && state.elapsed >= state.nextBoarAt) {
+        state.nextBoarAt = state.elapsed + 25 + rng() * 20;
+        spawnBoarAmbient();
+      }
     }
 
     // -- wolves --

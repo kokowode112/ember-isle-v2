@@ -57,6 +57,9 @@ export const METERS = {
   mealHunger: 80,
   mealHealth: 12,
   mealSanity: 12,
+  meatHunger: 100, // cooked boar meat (C by the fire)
+  meatHealth: 8,
+  glowdustEmber: 6, // per glowdust fed to the Ember (Q, when out of wood)
   starveHealthDrain: 2, // per s at hunger 0
   healthRegen: 0.8, // while fed and sane
   shelterRegen: 1.5, // extra while near a shelter
@@ -108,6 +111,44 @@ export const BUILD = {
   stonesToUnlockSignal: 3, // stones to unlock the signal
   emberToReadStone: 50, // read at Ember >= 50
   placeOffset: 48, // ahead of the keeper
+};
+
+/** Batch 1 monsters: Thornback Boar + Cinder Moth swarm. */
+export const MONSTERS = {
+  boar: {
+    hp: 90,
+    chargeDamage: 12,
+    walkSpeed: 70, // slow graze
+    chargeSpeed: 380,
+    senseRange: 260, // paws the ground inside this range
+    stopRange: 400, // gives up past this range
+    windup: 0.8, // paw-the-ground telegraph, seconds
+    stun: 1.5, // stunned after hitting a tree / rock / shore
+    chargeMaxDist: 520, // a charge never runs further than this
+    spawnRingMin: 850, // Wildwood edge ring, from the island centre
+    spawnRingMax: 950,
+    day1Cap: 2,
+    cap: 3,
+    meat: 2,
+    fibre: 1,
+    killScore: 15,
+  },
+  moth: {
+    hp: 8,
+    peckDamage: 2,
+    flySpeed: 260,
+    orbitRadius: 90, // circles the nearest firelight
+    orbitSpeed: 1.2, // radians per second around the anchor
+    diveRange: 260, // dives at the keeper inside this range
+    diveSeconds: 0.8, // a dive lasts at most this long
+    diveIntervalMin: 4,
+    diveIntervalMax: 6,
+    swarmMin: 3,
+    swarmMax: 5,
+    night1Count: 2, // night 1 stays winnable: a small swarm only
+    glowdust: 1,
+    killScore: 2,
+  },
 };
 
 export const WOLF = {

@@ -107,6 +107,8 @@ function invOf(state) {
     berries: num(inv.berries, 0),
     fibre: num(inv.fibre, 0),
     pelt: num(inv.pelt, 0),
+    meat: num(inv.meat, 0),
+    glowdust: num(inv.glowdust, 0),
   };
 }
 
@@ -1255,6 +1257,233 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** Thornback Boar: deep-brown bulk, three rows of grey-white back spikes,
+   *  2 px white tusks, dust at the hooves. Windup draws a red telegraph
+   *  line; a stun shows dizzy stars. */
+  function drawBoar(sx, sy, wolf, dark, facing, flash) {
+    const flip = M.cos(facing) < 0 ? -1 : 1;
+    const wstate = wolf.mode || wolf.state || 'wander';
+    const moving = wstate === 'charge' || wstate === 'wander';
+    const trot = moving ? M.sin(clock * (wstate === 'charge' ? 22 : 9) + sx * 0.1) * 4 : 0;
+    groundShadow(sx, sy, 19);
+    ctx.save();
+    ctx.translate(sx, sy - (moving ? M.abs(trot) * 0.4 : 0));
+    ctx.scale(flip, 1);
+    const outline = '#241608';
+    const hide = '#4a2c14';
+    const fur = '#5a3a22';
+    const furLight = '#7a5230';
+    const spike = '#d8d0c0';
+    // Windup telegraph: three red dashes straight ahead, dust at the hooves.
+    if (wstate === 'windup') {
+      fill('#e5534b');
+      for (let i = 0; i < 3; i += 1) rect(30 + i * 26, -16, 18, 3);
+      fill('#c8b8a0');
+      rect(-14, -2, 4, 3);
+      rect(-6, -4, 3, 2);
+      rect(8, -2, 4, 3);
+    }
+    if (wstate === 'charge') {
+      fill('#c8b8a0');
+      rect(-18, -3, 5, 3);
+      rect(-10, -5, 4, 2);
+      rect(2, -3, 5, 3);
+    }
+    // Legs, trotting in pairs.
+    fill(outline);
+    rect(-13, -9, 5, 9 + (trot > 0 ? trot : 0));
+    rect(-5, -9, 5, 9 - (trot > 0 ? trot : 0));
+    rect(5, -9, 5, 9 - (trot > 0 ? trot : 0));
+    rect(11, -9, 5, 9 + (trot > 0 ? trot : 0));
+    fill(hide);
+    rect(-12, -8, 3, 8 + (trot > 0 ? trot : 0));
+    rect(-4, -8, 3, 8 - (trot > 0 ? trot : 0));
+    rect(6, -8, 3, 8 - (trot > 0 ? trot : 0));
+    rect(12, -8, 3, 8 + (trot > 0 ? trot : 0));
+    // Tail tuft.
+    fill(outline);
+    ctx.beginPath();
+    ctx.moveTo(-17, -16);
+    ctx.lineTo(-25, -24);
+    ctx.lineTo(-19, -8);
+    ctx.closePath();
+    ctx.fill();
+    fill(fur);
+    ctx.beginPath();
+    ctx.moveTo(-18, -15);
+    ctx.lineTo(-23, -21);
+    ctx.lineTo(-20, -11);
+    ctx.closePath();
+    ctx.fill();
+    // Body: broad ellipse, darker belly, lighter back.
+    fill(outline);
+    ctx.beginPath();
+    ctx.ellipse(0, -13, 21, 10, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(fur);
+    ctx.beginPath();
+    ctx.ellipse(0, -13, 19, 8, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(furLight);
+    ctx.beginPath();
+    ctx.ellipse(-1, -17, 12, 4, 0, 0, M.PI * 2);
+    ctx.fill();
+    fill(hide);
+    ctx.beginPath();
+    ctx.ellipse(2, -8, 12, 3, 0, 0, M.PI * 2);
+    ctx.fill();
+    // Back spikes: two visible rows of grey-white points.
+    fill(outline);
+    for (const sxp of [-12, -2, 8]) {
+      ctx.beginPath();
+      ctx.moveTo(sxp - 3, -18);
+      ctx.lineTo(sxp, -27);
+      ctx.lineTo(sxp + 3, -18);
+      ctx.closePath();
+      ctx.fill();
+    }
+    fill(spike);
+    for (const sxp of [-12, -2, 8]) {
+      ctx.beginPath();
+      ctx.moveTo(sxp - 2, -18);
+      ctx.lineTo(sxp, -25);
+      ctx.lineTo(sxp + 2, -18);
+      ctx.closePath();
+      ctx.fill();
+    }
+    fill('#8a8578');
+    for (const sxp of [-7, 3]) {
+      ctx.beginPath();
+      ctx.moveTo(sxp - 2, -17);
+      ctx.lineTo(sxp, -22);
+      ctx.lineTo(sxp + 2, -17);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Head: low, heavy snout, bristled brow, 2 px white tusks.
+    fill(outline);
+    ctx.beginPath();
+    ctx.arc(19, -17, 9, 0, M.PI * 2);
+    ctx.fill();
+    fill(fur);
+    ctx.beginPath();
+    ctx.arc(19, -17, 8, 0, M.PI * 2);
+    ctx.fill();
+    fill(hide);
+    ctx.beginPath();
+    ctx.moveTo(13, -24);
+    ctx.lineTo(15, -31);
+    ctx.lineTo(19, -24);
+    ctx.closePath();
+    ctx.fill();
+    fill(fur);
+    rect(24, -19, 6, 5);
+    fill(furLight);
+    rect(24, -19, 6, 2);
+    fill('#2c1a0c');
+    rect(29, -18, 2, 2);
+    fill('#f2f0e4');
+    ctx.beginPath();
+    ctx.moveTo(24, -13);
+    ctx.lineTo(28, -8);
+    ctx.lineTo(27, -13);
+    ctx.closePath();
+    ctx.fill();
+    fill(dark > 0.35 ? '#ffb347' : '#14141e');
+    rect(20, -20, 3, 3);
+    ctx.restore();
+    if (wstate === 'stun') {
+      fill('#f2c94c');
+      rect(sx - 8, sy - 46, 3, 3);
+      rect(sx + 2, sy - 50, 3, 3);
+      rect(sx + 10, sy - 44, 3, 3);
+      fill('#fdf3c8');
+      rect(sx - 7, sy - 45, 1, 1);
+      rect(sx + 3, sy - 49, 1, 1);
+    }
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 16, 18, 13, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 32;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 46, w, 5);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 46 + 1, (w - 2) * hp / maxHp, 3);
+    }
+  }
+
+  /** Cinder Moth: one small orange moth, 4 px wings beating, a faint ember
+   *  glow trailing it. Drawn small — a swarm reads as a flickering cloud. */
+  function drawMoth(sx, sy, wolf, dark, facing, flash) {
+    const id = num(wolf.id, 0);
+    const bob = M.sin(clock * 6 + id * 1.7) * 2;
+    const flap = M.sin(clock * 20 + id * 2.3);
+    groundShadow(sx, sy, 5);
+    ctx.save();
+    ctx.translate(sx, sy - 16 - bob);
+    // Ember glow halo.
+    ctx.globalAlpha = 0.3 + flap * 0.08;
+    fill('#ff9a3d');
+    rect(-8, -8, 16, 14);
+    ctx.globalAlpha = 1;
+    // Wings: two 4 px wings each side, beating up and down.
+    const wy = -4 - flap * 3;
+    fill('#8a4a12');
+    rect(-9, wy - 2, 7, 7);
+    rect(2, wy - 2, 7, 7);
+    fill('#e8862e');
+    rect(-8, wy - 1, 5, 5);
+    rect(3, wy - 1, 5, 5);
+    fill('#f2c94c');
+    rect(-7, wy, 2, 2);
+    rect(5, wy, 2, 2);
+    // Lower wings, smaller, opposite phase.
+    const ly = -2 + flap * 2;
+    fill('#c96a1e');
+    rect(-7, ly, 5, 4);
+    rect(2, ly, 5, 4);
+    // Body: dark thorax, pale head, two eye dots.
+    fill('#3a2412');
+    rect(-2, -6, 4, 10);
+    fill('#5a3a22');
+    rect(-1, -6, 2, 10);
+    fill('#f2e3a0');
+    rect(-2, -8, 4, 3);
+    fill('#14141e');
+    rect(-1, -7, 1, 1);
+    rect(1, -7, 1, 1);
+    // Antennae.
+    fill('#3a2412');
+    rect(-3, -11, 1, 3);
+    rect(2, -11, 1, 3);
+    ctx.restore();
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.6;
+      fill('#ffffff');
+      ctx.beginPath();
+      ctx.arc(sx, sy - 16 - bob, 7, 0, M.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    const hp = num(wolf.hp, -1);
+    const maxHp = num(wolf.maxHp, 0);
+    if (hp >= 0 && maxHp > 0 && hp < maxHp) {
+      const w = 14;
+      fill('#0c0f18');
+      rect(sx - w / 2, sy - 30, w, 4);
+      fill('#e5534b');
+      rect(sx - w / 2 + 1, sy - 30 + 1, (w - 2) * hp / maxHp, 2);
+    }
+  }
+
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -1470,7 +1699,9 @@ export function createRenderer(canvas) {
         } else if (hp >= 0) {
           wolfFlash.set(ref.id, { hp, flash: 0 });
         }
-        drawWolf(s.x, s.y, ref, dark, facing, flash);
+        if (ref.kind === 'boar') drawBoar(s.x, s.y, ref, dark, facing, flash);
+        else if (ref.kind === 'moth') drawMoth(s.x, s.y, ref, dark, facing, flash);
+        else drawWolf(s.x, s.y, ref, dark, facing, flash);
       } else if (entry.kind === 'player') {
         drawKeeper(s.x, s.y, ref, state, keeperFlash);
       } else if (entry.kind === 'particle') {
@@ -1803,6 +2034,27 @@ export function createRenderer(canvas) {
       fill('#4a5060');
       rect(cx - 6, cy - 2, 3, 3);
       rect(cx + 2, cy + 1, 3, 3);
+    } else if (kind === 'meat') {
+      fill('#8a4a3a');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 8, 6, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#c96a4a');
+      ctx.beginPath();
+      ctx.ellipse(cx - 1, cy - 1, 5, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      fill('#f2f0e4');
+      rect(cx + 6, cy - 5, 3, 3);
+      rect(cx + 8, cy - 2, 3, 3);
+    } else if (kind === 'glowdust') {
+      fill('#ffb347');
+      rect(cx - 2, cy - 7, 4, 4);
+      rect(cx + 3, cy - 2, 3, 3);
+      rect(cx - 6, cy + 1, 3, 3);
+      fill('#fdf3c8');
+      rect(cx - 1, cy - 6, 2, 2);
+      rect(cx + 4, cy - 1, 1, 1);
+      rect(cx - 5, cy + 2, 1, 1);
     } else if (kind === 'hatchet') {
       fill('#7a5230');
       rect(cx - 1, cy - 7, 3, 14);
@@ -1971,12 +2223,13 @@ export function createRenderer(canvas) {
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
-    panel(x, 14, w, 150);
+    panel(x, 14, w, 172);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
     const rows = [
       ['wood', `Wood × ${inv.wood}`, 'stone', `Stone × ${inv.stone}`],
       ['berries', `Berry × ${inv.berries}`, 'fibre', `Fibre × ${inv.fibre}`],
-      ['pelt', `Pelt × ${inv.pelt}`, null, ''],
+      ['pelt', `Pelt × ${inv.pelt}`, 'meat', `Meat × ${inv.meat}`],
+      ['glowdust', `Glow × ${inv.glowdust}`, null, ''],
     ];
     let y = 48;
     for (const row of rows) {
@@ -2044,7 +2297,7 @@ export function createRenderer(canvas) {
     if (nearStructure(state, 'bench', 140)) {
       line = `At the bench:  [5] Hatchet ${costStr(COSTS.hatchet)}  ·  [6] Cloak ${costStr(COSTS.cloak)}  ·  [7] Torch ${costStr(COSTS.torch)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
-      line = '[C] Cook a meal by the fire — 2 berries  →  +80 hunger, +12 health, +12 sanity';
+      line = '[C] Cook by the fire — 2 berries (meal) or 1 boar meat (+100 hunger)';
     } else {
       line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · C cook · M map · N mute · H help · P pause';
     }
@@ -2070,7 +2323,7 @@ export function createRenderer(canvas) {
     const starter = questOf(state);
     const starterDone = starter.length > 0 && starter.every((q) => q && q.done);
     if (wolfNear && inv.berries >= 2) return 'Wolf close — [F] Befriend it (2 berries)';
-    if (ember < 40 && inv.wood > 0) return 'Feed the Ember (Q)';
+    if (ember < 40 && (inv.wood > 0 || inv.glowdust > 0)) return 'Feed the Ember (Q)';
     if (starterDone && state.signalUnlocked === true && state.signalBuilt !== true) return 'Tutorial complete — light the signal and go home!';
     if (starterDone && state.signalBuilt === true && state.finalWave !== true) return 'Signal lit — hold the light until dawn!';
     return '';
@@ -2113,8 +2366,8 @@ export function createRenderer(canvas) {
       { key: '[8]', name: `Spike trap ${traps}/3`, cost: costStr(COSTS.trap), can: afford(COSTS.trap, inv) && traps < 3 },
     ], H - 58, 148);
     const row2 = [
-      { key: '[C]', name: 'Cook', cost: '2 berries', can: fire && inv.berries >= 2 },
-      { key: '[Q]', name: 'Feed', cost: '1 wood', can: inv.wood > 0 },
+      { key: '[C]', name: 'Cook', cost: '2 berries · 1 meat', can: fire && (inv.berries >= 2 || inv.meat >= 1) },
+      { key: '[Q]', name: 'Feed', cost: '1 wood · glowdust', can: inv.wood > 0 || inv.glowdust > 0 },
       { key: '[F]', name: 'Befriend', cost: '2 berries', can: wolfNear && inv.berries >= 2 },
     ];
     if (bench) {
@@ -2159,7 +2412,7 @@ export function createRenderer(canvas) {
     });
     fill('rgba(12, 15, 24, 0.88)');
     rect(cx + hw - 236, cy - hh - 32, 236, 30);
-    text('Map [M]  ▲ you  ● wolf', cx + hw, cy - hh - 20, 12, '#eef1f5', 'right', true);
+    text('Map [M]  ▲ you  ● foe', cx + hw, cy - hh - 20, 12, '#eef1f5', 'right', true);
     text('◆ stone  ● fire  ■ bench', cx + hw, cy - hh - 6, 12, '#eef1f5', 'right', true);
     fill('#0c0f18');
     diamondPath(cx, cy, hw + 5, hh + 5);
@@ -2242,12 +2495,24 @@ export function createRenderer(canvas) {
         rect(p.x - 3, p.y - 3, 6, 6);
       }
     }
+    // Boars show by day (brown); wolves and moths only show at night.
+    for (const w of arr(state.wolves)) {
+      if (!w || w.kind !== 'boar') continue;
+      const p = toMap(num(w.x, 0), num(w.y, 0));
+      fill('#c98a4b');
+      rect(p.x - 2, p.y - 2, 4, 4);
+    }
     if (darknessOf(state) > 0.5) {
       for (const w of arr(state.wolves)) {
-        if (!w) continue;
+        if (!w || w.kind === 'boar') continue;
         const p = toMap(num(w.x, 0), num(w.y, 0));
-        fill(w.kind === 'alpha' ? '#ff4d3d' : '#e5534b');
-        rect(p.x - 2, p.y - 2, 4, 4);
+        if (w.kind === 'moth') {
+          fill('#ffb347');
+          rect(p.x - 1, p.y - 1, 3, 3);
+        } else {
+          fill(w.kind === 'alpha' ? '#ff4d3d' : '#e5534b');
+          rect(p.x - 2, p.y - 2, 4, 4);
+        }
       }
     }
     const pp = toMap(px, py);
