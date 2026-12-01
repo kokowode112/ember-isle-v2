@@ -1914,14 +1914,16 @@ export function createRenderer(canvas) {
       ctx.closePath();
       ctx.fill();
     }
-    // Eyes: 3 px, wide glow halo at night; Alpha eyes burn red.
+    // Eyes: 4 px, wide bright glow halo at night; Alpha eyes burn red.
     const eyesGlow = dark > 0.35 || wstate === 'stare';
     fill(alpha ? '#ff4d3d' : eyesGlow ? '#ffb347' : '#14141e');
-    rect(17, -27, 3, 3);
-    rect(21, -27, 3, 3);
+    rect(17, -28, 4, 4);
+    rect(22, -28, 4, 4);
     if (eyesGlow) {
-      fill(alpha ? 'rgba(255, 77, 61, 0.45)' : 'rgba(255, 179, 71, 0.4)');
-      rect(14, -30, 12, 8);
+      fill(alpha ? 'rgba(255, 77, 61, 0.35)' : 'rgba(255, 179, 71, 0.35)');
+      rect(9, -35, 24, 18);
+      fill(alpha ? 'rgba(255, 77, 61, 0.6)' : 'rgba(255, 179, 71, 0.6)');
+      rect(12, -32, 18, 12);
     }
     if (alpha) {
       ctx.strokeStyle = '#c8b8d0';
@@ -1942,6 +1944,17 @@ export function createRenderer(canvas) {
       rect(6, -20, 5, 3);
       fill('#fdf3c8');
       rect(8, -17, 2, 2);
+    }
+    if (dark > 0.35) {
+      // Faint night-glow outline so the body reads against dark ground.
+      ctx.strokeStyle = tamed ? 'rgba(255, 220, 120, 0.4)' : 'rgba(255, 179, 71, 0.3)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, -13, 20, 9, 0, 0, M.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(16, -25, 8, 0, M.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
     if (alpha) {
@@ -3861,7 +3874,9 @@ export function createRenderer(canvas) {
     lightCtx.setTransform(1, 0, 0, 1, 0, 0);
     lightCtx.globalCompositeOperation = 'source-over';
     lightCtx.clearRect(0, 0, lw, lh);
-    const alpha = M.min(0.86, dark * 0.86);
+    // Night ambient floor raised slightly (0.86 -> ~0.63 at full dark)
+    // so wolves read against the ground; day/dusk untouched.
+    const alpha = dark > 0.5 ? M.min(0.8, dark * 0.86 - 0.06) : M.min(0.86, dark * 0.86);
     lightCtx.fillStyle = `rgba(7, 8, 26, ${alpha})`;
     lightCtx.fillRect(0, 0, lw, lh);
     lightCtx.globalCompositeOperation = 'destination-out';
