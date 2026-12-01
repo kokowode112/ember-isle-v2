@@ -154,6 +154,13 @@ function runGame() {
       case 'KeyQ': return ok(() => world.feedEmber(), 'fed', 'feed');
       case 'KeyF': return ok(() => world.befriendWolf(), 'befriended', 'friend');
       case 'KeyR': return ok(() => world.useSalve(), 'used', 'pickup');
+      case 'KeyO': {
+        const r = world.castOrReel();
+        if (r.result === 'cast' || r.result === 'caught') return 'pickup';
+        fail(r.result);
+        return '';
+      }
+      case 'KeyU': return ok(() => world.tryCraft('rod'), 'crafted', 'craft', COSTS.rod);
       case 'KeyH': case 'Slash':
         world.state.ui.help = !world.state.ui.help;
         return '';

@@ -10,6 +10,7 @@
 //   end   — victory at dawn: rescue ship, run summary, NEW BEST.
 import { SCREEN_PLAY, SCREEN_WIN } from './render.js';
 import { DAY_LENGTH, GOALS, STARTER_QUEST, STONE_TEXTS } from './config.js'; // goals/quest/stones shared with the game
+import { zoneAt } from './world.js'; // the real zone test, beach exception included
 
 const ISLAND = { cx: 1700, cy: 1700, radius: 1630, meadowR: 740, wildwoodR: 1350 };
 
@@ -77,8 +78,8 @@ function fallbackState(seed) {
     nightsSurvived: 0,
     player: { x: ISLAND.cx, y: ISLAND.cy, facing: 1, moving: false, sprinting: false, attackT: 0, gatherT: 0, invulnT: 0 },
     meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-    inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, herb: 0, resin: 0, shard: 0, salve: 0 },
-    tools: { hatchet: false, cloak: false, torch: false },
+    inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, herb: 0, resin: 0, shard: 0, salve: 0, fish: 0, eel: 0, koi: 0, pearl: 0 },
+    tools: { hatchet: false, cloak: false, torch: false, rod: false },
     nodes,
     stones,
     structures: [],
@@ -283,10 +284,11 @@ export function stageShot(name, world) {
   if (name === 'day') scene = stageDay(world, state);
   else if (name === 'night') scene = stageNight(world, state);
   else if (name === 'end') scene = stageEnd(world, state);
+  else if (name === 'fish') scene = stageFish(world, state);
   else scene = stageStart(world, state);
-  // Zone label follows the staged spot.
-  const pr = Math.hypot(state.player.x - ISLAND.cx, state.player.y - ISLAND.cy);
-  state.zone = pr < ISLAND.meadowR ? 'meadow' : pr < ISLAND.wildwoodR ? 'wildwood' : 'deep';
+  // Zone label follows the staged spot — the real zone test, so the
+  // beach stages as Meadow, not Deep Isle (radius alone would lie).
+  state.zone = zoneAt(state.player.x, state.player.y);
   stageExplored(state);
   return scene;
 }
@@ -504,6 +506,48 @@ function stageNight(world, state) {
   state.eventsSeen = 2;
   state.woodGathered = 24;
   return { screen: SCREEN_PLAY, best: 200 };
+}
+
+function stageFish(world, state) {
+  setTime(world, state, 60); // late afternoon on the beach
+  state.elapsed = 900;
+  state.day = 2;
+  setMeters(state, { health: 92, hunger: 62, stamina: 80, sanity: 88, ember: 66 });
+  give(world, state, { wood: 6, stone: 4, berries: 3, fibre: 2, fish: 1 });
+  state.score = 210;
+  state.wolves = [];
+  state.particles = [];
+  state.floaters = [];
+  const px = state.player.x;
+  const py = state.player.y;
+  if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 130, py + 90);
+  // Rod in hand, line out past the shore, a bite on — bobber dipping.
+  state.tools.rod = true;
+  const dCentre = Math.hypot(px - ISLAND.cx, py - ISLAND.cy) || 1;
+  const dirX = (px - ISLAND.cx) / dCentre;
+  const dirY = (py - ISLAND.cy) / dCentre;
+  state.fishing = {
+    x: ISLAND.cx + dirX * (ISLAND.radius + 50),
+    y: ISLAND.cy + dirY * (ISLAND.radius + 50),
+    state: 'bite',
+    t: 3,
+    biteT: 0.8,
+  };
+  state.toasts = [{ text: 'A bite! Reel in NOW! (O)', kind: 'warn', t: 5 }];
+  state.banner = null;
+  state.dawnSummary = null;
+  state.outcome = null;
+  state.outcomeReason = '';
+  state.newBest = false;
+  markGoal(state, 'wood5');
+  markGoal(state, 'campfire');
+  state.stonesRead = 1;
+  if (state.stones[0]) state.stones[0].read = true;
+  state.eventsSeen = 2;
+  state.nightsSurvived = 1;
+  state.friends = 0;
+  state.woodGathered = 18;
+  return { screen: SCREEN_PLAY, best: 180 };
 }
 
 function stageEnd(world, state) {

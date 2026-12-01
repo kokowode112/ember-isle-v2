@@ -122,6 +122,14 @@ function invOf(state) {
     shroom: num(inv.shroom, 0),
     fang: num(inv.fang, 0),
     heart: num(inv.heart, 0),
+    herb: num(inv.herb, 0),
+    resin: num(inv.resin, 0),
+    shard: num(inv.shard, 0),
+    salve: num(inv.salve, 0),
+    fish: num(inv.fish, 0),
+    eel: num(inv.eel, 0),
+    koi: num(inv.koi, 0),
+    pearl: num(inv.pearl, 0),
   };
 }
 
@@ -3007,6 +3015,57 @@ export function createRenderer(canvas) {
       }
     }
 
+    // Fishing: the bobber bobs on the water past the shore, ripples
+    // widening; on a bite it dips and flashes '!'. With no line out,
+    // a rod in hand shows the cast spot as a faint pulsing ring.
+    {
+      const fishing = state && typeof state.fishing === 'object' && state.fishing !== null ? state.fishing : null;
+      if (fishing) {
+        const s = worldToScreen(num(fishing.x, island.cx), num(fishing.y, island.cy));
+        if (s.x > -80 && s.x < W + 80 && s.y > -80 && s.y < H + 80) {
+          const bite = fishing.state === 'bite';
+          const rip = 10 + ((clock * 20) % 14);
+          ctx.strokeStyle = bite ? '#f2c94c' : 'rgba(159, 196, 224, 0.7)';
+          ctx.lineWidth = bite ? 3 : 2;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rip, 0, M.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rip * 0.6, 0, M.PI * 2);
+          ctx.stroke();
+          const dip = bite ? 3 + M.sin(clock * 20) * 2 : M.sin(clock * 3) * 1.5;
+          fill('#e5534b');
+          ctx.beginPath();
+          ctx.arc(s.x, s.y - 4 + dip, 5, 0, M.PI * 2);
+          ctx.fill();
+          fill('#f2f0e4');
+          ctx.beginPath();
+          ctx.arc(s.x, s.y - 6 + dip, 5, M.PI, M.PI * 2);
+          ctx.fill();
+          if (bite) textOutlined('!', s.x, s.y - 26, 20, '#f2c94c', 'center', true);
+        }
+      } else if (state && state.tools && state.tools.rod === true) {
+        const player = state.player || EMPTY_OBJ;
+        const px = num(player.x, island.cx);
+        const py = num(player.y, island.cy);
+        const dCentre = M.hypot(px - island.cx, py - island.cy);
+        if (dCentre >= island.radius - 240 && dCentre > 0.01) {
+          const bx = island.cx + ((px - island.cx) / dCentre) * (island.radius + 50);
+          const by = island.cy + ((py - island.cy) / dCentre) * (island.radius + 50);
+          const s = worldToScreen(bx, by);
+          if (s.x > -80 && s.x < W + 80 && s.y > -80 && s.y < H + 80) {
+            ctx.globalAlpha = 0.5 + M.sin(clock * 4) * 0.25;
+            ctx.strokeStyle = '#9fc4e0';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, 12, 0, M.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
+    }
+
     // Poison clouds (Spore Spitter) and spore shots in flight, in world space.
     for (const c of arr(state.clouds)) {
       if (!c) continue;
@@ -3528,6 +3587,106 @@ export function createRenderer(canvas) {
       rect(cx - 3, cy - 8, 7, 7);
       fill('#fdf3c8');
       rect(cx - 1, cy - 6, 3, 4);
+    } else if (kind === 'herb') {
+      fill('#3e8948');
+      rect(cx - 1, cy - 7, 2, 14);
+      fill('#8be06e');
+      rect(cx - 5, cy - 4, 4, 2);
+      rect(cx + 1, cy - 1, 4, 2);
+      fill('#f28ba0');
+      rect(cx - 3, cy - 8, 4, 4);
+    } else if (kind === 'resin') {
+      fill('#f2a541');
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 7);
+      ctx.lineTo(cx + 5, cy + 1);
+      ctx.lineTo(cx + 3, cy + 6);
+      ctx.lineTo(cx - 3, cy + 6);
+      ctx.lineTo(cx - 5, cy + 1);
+      ctx.closePath();
+      ctx.fill();
+      fill('#fdf3c8');
+      rect(cx - 2, cy - 3, 2, 3);
+    } else if (kind === 'shard') {
+      fill('#68386c');
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 7);
+      ctx.lineTo(cx + 5, cy);
+      ctx.lineTo(cx, cy + 7);
+      ctx.lineTo(cx - 5, cy);
+      ctx.closePath();
+      ctx.fill();
+      fill('#8a5a9e');
+      rect(cx - 2, cy - 3, 4, 4);
+      fill('#f2a541');
+      rect(cx - 1, cy - 1, 2, 2);
+    } else if (kind === 'salve') {
+      fill('#3e8948');
+      rect(cx - 6, cy - 2, 12, 8);
+      fill('#8be06e');
+      rect(cx - 6, cy - 2, 12, 2);
+      fill('#c8a24a');
+      rect(cx - 3, cy - 6, 6, 4);
+    } else if (kind === 'fish') {
+      fill('#b8c0cc');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 7, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx + 6, cy);
+      ctx.lineTo(cx + 10, cy - 3);
+      ctx.lineTo(cx + 10, cy + 3);
+      ctx.closePath();
+      ctx.fill();
+      fill('#22222e');
+      rect(cx - 4, cy - 1, 2, 2);
+    } else if (kind === 'eel') {
+      fill('#e8862e');
+      rect(cx - 8, cy - 2, 12, 4);
+      rect(cx + 4, cy - 4, 4, 8);
+      fill('#f2a541');
+      rect(cx - 8, cy - 2, 12, 2);
+      fill('#22222e');
+      rect(cx - 7, cy - 1, 2, 2);
+    } else if (kind === 'koi') {
+      fill('#f2c94c');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 7, 4, 0, 0, M.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx + 6, cy);
+      ctx.lineTo(cx + 10, cy - 3);
+      ctx.lineTo(cx + 10, cy + 3);
+      ctx.closePath();
+      ctx.fill();
+      fill('#e5534b');
+      rect(cx - 2, cy - 3, 3, 3);
+      fill('#22222e');
+      rect(cx - 4, cy - 1, 2, 2);
+    } else if (kind === 'pearl') {
+      fill('#f2f0e4');
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, M.PI * 2);
+      ctx.fill();
+      fill('#c8d0dc');
+      ctx.beginPath();
+      ctx.arc(cx + 1, cy + 1, 4, 0, M.PI * 2);
+      ctx.fill();
+      fill('#ffffff');
+      rect(cx - 3, cy - 3, 2, 2);
+    } else if (kind === 'rod') {
+      fill('#7a5230');
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy + 7);
+      ctx.lineTo(cx + 7, cy - 7);
+      ctx.lineTo(cx + 8, cy - 5);
+      ctx.lineTo(cx - 5, cy + 8);
+      ctx.closePath();
+      ctx.fill();
+      fill('#c8d0dc');
+      rect(cx + 6, cy - 8, 2, 6);
+      fill('#8b93a3');
+      rect(cx + 6, cy - 2, 1, 4);
     }
   }
 
@@ -3697,7 +3856,7 @@ export function createRenderer(canvas) {
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
     const w = 252;
     const x = W - w - 14;
-    panel(x, 14, w, 300);
+    panel(x, 14, w, 430);
     text('Inventory', x + 12, 36, 14, '#f2c94c', 'left', true);
     text('I to close', x + w - 34, 36, 11, '#8b93a3', 'right', true); // left of the speaker icon at x+w-30
     const rows = [
@@ -3709,6 +3868,10 @@ export function createRenderer(canvas) {
       ['wing', `Wing × ${inv.wing}`, 'shell', `Shell × ${inv.shell}`],
       ['crabmeat', `Crab × ${inv.crabmeat}`, 'shroom', `Shroom × ${inv.shroom}`],
       ['fang', `Fang × ${inv.fang}`, 'heart', `Heart × ${inv.heart}`],
+      ['herb', `Herb × ${inv.herb}`, 'resin', `Resin × ${inv.resin}`],
+      ['shard', `Shard × ${inv.shard}`, 'salve', `Salve × ${inv.salve}`],
+      ['fish', `Fish × ${inv.fish}`, 'eel', `Eel × ${inv.eel}`],
+      ['koi', `Koi × ${inv.koi}`, 'pearl', `Pearl × ${inv.pearl}`],
     ];
     let y = 48;
     for (const row of rows) {
@@ -3733,6 +3896,10 @@ export function createRenderer(canvas) {
       text(`${label} ${owned ? '✓' : '—'}`, tx + 17, y + 11, 12, owned ? '#f2c94c' : '#8b93a3', 'left');
       tx += 82;
     }
+    // The fishing rod seats on its own row (four tools do not fit one).
+    y += 20;
+    drawInvIcon('rod', x + 19, y + 6);
+    text(`Rod ${tools.rod === true ? '✓' : '—'}`, x + 29, y + 11, 12, tools.rod === true ? '#f2c94c' : '#8b93a3', 'left');
     // Equipped weapon (one at a time) + armour + accessories + unspent talent points.
     const weaponName = state && state.weapon === 'bow' ? 'Thorn Bow'
       : state && state.weapon === 'shiv' ? 'Spore Shiv'
@@ -3797,8 +3964,19 @@ export function createRenderer(canvas) {
    *  Ember low, signal ready). Otherwise it draws nothing at all. */
   function drawHintBar(state) {
     let line = '';
+    const fishing = state && typeof state.fishing === 'object' && state.fishing !== null ? state.fishing : null;
+    if (fishing) {
+      line = fishing.state === 'bite' ? '[O] REEL IN — a bite!' : 'Line out — wait for a bite…';
+    } else if (state && state.tools && state.tools.rod === true) {
+      const player = state.player || EMPTY_OBJ;
+      const isl = islandOf(state);
+      const dCentre = M.hypot(num(player.x, isl.cx) - isl.cx, num(player.y, isl.cy) - isl.cy);
+      if (dCentre >= isl.radius - 240) line = '[O] Cast a line';
+    }
     const atBench = nearStructure(state, 'bench', 140);
-    if (atBench) {
+    if (line) {
+      // A fishing line is out (or castable): it owns the hint bar.
+    } else if (atBench) {
       // The hotbar already lists the Hatchet / Cloak / Torch / Bow / Shiv
       // with their costs, so the hint line only adds the letter-key crafts.
       // Seven entries cannot fit one 1240 px line even at 10 px (measured
@@ -4355,7 +4533,7 @@ export function createRenderer(canvas) {
     fill('rgba(8, 10, 20, 0.6)');
     rect(0, 0, W, H);
     const w = 760;
-    const h = 392;
+    const h = 440; // 14 help lines now (rod + fishing added)
     const x = (W - w) / 2;
     const y = (H - h) / 2;
     panel(x, y, w, h);
@@ -4367,6 +4545,8 @@ export function createRenderer(canvas) {
       '9 — Thorn Bow · 0 — Spore Shiv (bench) · Click a distant foe with the Bow to shoot (320 px)',
       'V — Mothwing Cloak · B — Lure Lamp · G — Stoneback Plate · J — Hunter\'s Charm · K — Boarhide Boots (bench)',
       'Z — Warden\'s Blade · X — Warden\'s Plate (bench, needs a Warden\'s Heart from the Hollow Warden, night 3+ in the Deep Isle)',
+      'U — Fishing Rod (bench: 4 wood + 3 fibre) · O — cast a line at the shore, reel in on the bite',
+      'Fish by day, Ember Eels by night, Golden Koi off the Deep Isle shore — cook them (C) or feed the Ember (Q).',
       'Only two accessories fit at once (Lamp / Charm / Boots / Compass) — seating a third puts the oldest away.',
       'L — goals list · I — inventory · T — talents (1 point per goal / stone / boss)',
       'M — large map (the world keeps running) · N — mute · H — this help · P / Esc — pause',

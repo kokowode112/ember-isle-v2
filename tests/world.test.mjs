@@ -2932,3 +2932,191 @@ test('ember crystals never grow on the beach', () => {
     }
   }
 });
+
+// ---------------------------------------------------------------- Batch F: fishing
+
+function rodWorld(seed, { deep = false, night = false } = {}) {
+  const world = createWorld(seed);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  world.stageGive({ wood: 4, fibre: 3 });
+  assert.equal(world.tryCraft('rod').result, 'crafted');
+  if (deep) { state.player.x = C + 1500; state.player.y = C; }
+  else { state.player.x = SPAWN.x - 100; state.player.y = SPAWN.y; }
+  if (night) world.stageSetTime(120);
+  return world;
+}
+
+function castAndBite(world) {
+  const { state } = world;
+  assert.equal(world.castOrReel().result, 'cast');
+  // Force the bite immediately (the wait is 2–6 s of wall time).
+  state.fishing.biteT = 0.01;
+  world.step(STEP, IDLE, false);
+  assert.equal(state.fishing.state, 'bite', 'the bite should arrive once biteT runs out');
+  return state.fishing;
+}
+
+test('fishing rod: bench-crafted from 4 wood + 3 fibre, and it is not an Ember tool', () => {
+  const world = createWorld(31);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 10, stone: 6 });
+  assert.equal(world.tryBuild('bench').result, 'built');
+  assert.equal(world.tryCraft('rod').result, 'need-resources');
+  world.stageGive({ wood: 4, fibre: 3 });
+  assert.equal(world.tryCraft('rod').result, 'crafted');
+  assert.equal(state.tools.rod, true);
+  assert.equal(state.inventory.wood, 0, 'bench (10 wood) + rod (4 wood) spent everything given');
+  assert.equal(state.inventory.fibre, 0);
+  // A rod is a tool, not an Ember tool: the 'Craft an Ember tool' goal
+  // stays open.
+  assert.equal(state.goals.find((g) => g.id === 'tool').done, false);
+});
+
+test('cast: needs the rod and the shore; the bobber lands past the island edge', () => {
+  const world = createWorld(32);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  // No rod: no cast, even at the shore.
+  state.player.x = SPAWN.x - 100;
+  state.player.y = SPAWN.y;
+  assert.equal(world.castOrReel().result, 'need-rod');
+  // Rod in hand, but inland: still no cast.
+  world.stageGive({ rod: 1 });
+  state.tools.rod = true;
+  state.player.x = C;
+  state.player.y = C;
+  assert.equal(world.castOrReel().result, 'need-shore');
+  // At the shore it casts, and the bobber sits 50 px past the edge.
+  state.player.x = SPAWN.x - 100;
+  state.player.y = SPAWN.y;
+  assert.equal(world.castOrReel().result, 'cast');
+  assert.equal(state.fishing.state, 'waiting');
+  const bobberD = Math.hypot(state.fishing.x - C, state.fishing.y - C);
+  assert.equal(Math.round(bobberD), ISLAND.edge + 50);
+});
+
+test('bite and reel: a bite arrives in 2–6 s, reeling on the bite catches something', () => {
+  const world = rodWorld(33);
+  const { state } = world;
+  assert.equal(world.castOrReel().result, 'cast');
+  const biteT = state.fishing.biteT;
+  assert.ok(biteT >= 2 && biteT <= 6, `bite should come in 2–6 s, got ${biteT}`);
+  // Step until the bite (never more than ~7 s).
+  let waited = 0;
+  while (state.fishing && state.fishing.state !== 'bite' && waited < 8) {
+    world.step(STEP, IDLE, false);
+    waited += STEP;
+  }
+  assert.equal(state.fishing.state, 'bite');
+  assert.ok(state.toasts.some((t) => t.text.includes('Reel in NOW')), 'a bite toast should warn to reel in');
+  const before = { ...state.inventory };
+  const r = world.castOrReel();
+  assert.equal(r.result, 'caught');
+  assert.ok(['Silverfin', 'Ember Eel', 'Golden Koi', 'driftwood', 'water-worn stone', 'a Pearl'].includes(r.catch), `unexpected catch ${r.catch}`);
+  assert.equal(state.fishing, null, 'the line is reeled in after a catch');
+  const gained = Object.keys(before).filter((k) => state.inventory[k] > before[k]);
+  assert.ok(gained.length >= 1, 'a catch should add to the inventory');
+});
+
+test('reel too early: the line comes back empty', () => {
+  const world = rodWorld(34);
+  const { state } = world;
+  assert.equal(world.castOrReel().result, 'cast');
+  assert.equal(world.castOrReel().result, 'too-early');
+  assert.equal(state.fishing, null);
+  assert.equal(state.inventory.fish, 0);
+});
+
+test('miss the window: the fish gets away', () => {
+  const world = rodWorld(35);
+  const { state } = world;
+  castAndBite(world);
+  // The bite window is 1.2 s — wait it out.
+  stepSeconds(world, 2);
+  assert.equal(state.fishing, null, 'the line should be gone after the window');
+  assert.equal(state.inventory.fish, 0);
+  assert.ok(state.toasts.some((t) => t.text.includes('got away')), 'an escape toast should show');
+});
+
+test('the catch table: eel only at night, koi only off the Deep Isle shore, pearl is rare but real', () => {
+  // Night on the beach: Ember Eels bite; Golden Koi never do.
+  let eel = 0;
+  let koi = 0;
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const w = rodWorld(seed, { night: true });
+    castAndBite(w);
+    const r = w.castOrReel();
+    if (r.catch === 'Ember Eel') eel += 1;
+    if (r.catch === 'Golden Koi') koi += 1;
+  }
+  assert.ok(eel >= 1, 'at least one Ember Eel should bite at night');
+  assert.equal(koi, 0, 'no Golden Koi off the beach');
+  // Day off the Deep Isle shore: Golden Koi bite; Ember Eels never do.
+  eel = 0;
+  koi = 0;
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const w = rodWorld(seed, { deep: true });
+    castAndBite(w);
+    const r = w.castOrReel();
+    if (r.catch === 'Ember Eel') eel += 1;
+    if (r.catch === 'Golden Koi') koi += 1;
+  }
+  assert.ok(koi >= 1, 'at least one Golden Koi should bite off the Deep Isle shore');
+  assert.equal(eel, 0, 'no Ember Eel by day');
+  // Day on the beach, 120 casts: the rare Pearl and water-worn stone show up.
+  const seen = new Set();
+  for (let seed = 1; seed <= 120; seed += 1) {
+    const w = rodWorld(seed);
+    castAndBite(w);
+    seen.add(w.castOrReel().catch);
+  }
+  assert.ok(seen.has('a Pearl'), 'a Pearl should appear across 120 casts');
+  assert.ok(seen.has('water-worn stone'), 'water-worn stone should appear across 120 casts');
+  assert.ok(seen.has('driftwood'), 'driftwood should appear across 120 casts');
+});
+
+test('cooked fish: Silverfin, Eel and Koi cook by the fire; Koi steadies the nerves', () => {
+  const world = createWorld(36);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  world.stageGive({ wood: 8, stone: 5 });
+  assert.equal(world.tryBuild('campfire').result, 'built');
+  state.meters.hunger = 0;
+  state.meters.health = 50;
+  state.meters.sanity = 50;
+  world.stageGive({ fish: 1 });
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.meters.hunger, 80, 'cooked Silverfin +80 hunger');
+  assert.equal(state.meters.health, 58, 'cooked Silverfin +8 health');
+  world.stageGive({ eel: 1 });
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.meters.hunger, 100, 'cooked Ember Eel +100 hunger (capped)');
+  assert.equal(state.meters.health, 70, 'cooked Ember Eel +12 health');
+  world.stageGive({ koi: 1 });
+  state.meters.hunger = 0;
+  assert.equal(world.cookMeal().result, 'cooked');
+  assert.equal(state.meters.hunger, 100, 'cooked Golden Koi +100 hunger');
+  assert.equal(state.meters.health, 85, 'cooked Golden Koi +15 health');
+  assert.equal(state.meters.sanity, 55, 'cooked Golden Koi +5 sanity');
+});
+
+test('feed the Ember: the catch burns, the Pearl brightest', () => {
+  const world = createWorld(37);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.meters.ember = 0;
+  world.stageGive({ fish: 1, eel: 1, koi: 1, pearl: 1 });
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 10, 'Silverfin +10');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 25, 'Ember Eel +15');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 55, 'Golden Koi +30');
+  assert.equal(world.feedEmber().result, 'fed');
+  assert.equal(state.meters.ember, 80, 'Pearl +25');
+  assert.equal(world.feedEmber().result, 'need-wood');
+});

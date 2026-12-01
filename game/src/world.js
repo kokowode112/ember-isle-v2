@@ -11,13 +11,13 @@
 // (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR}, player
 // {x,y,facing,moving,sprinting,chopAnim,hitFlash,invulnerable,attackT,
 // gatherT,invulnT,dead}, meters {health,hunger,stamina,sanity,ember},
-// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart,herb,resin,shard,salve} (also state.inv), tools
+// inventory {wood,stone,berries,fibre,pelt,meat,glowdust,root,spores,wisp,wing,shell,crabmeat,shroom,fang,heart,herb,resin,shard,salve,fish,eel,koi,pearl} (also state.inv), tools
 // {hatchet,cloak,torch,bow,shiv,mothwing,lamp,plate,charm,boots,blade,wardplate,compass}, weapon ('none'|'hatchet'|'bow'|'shiv'|'blade'), armour
 // ('none'|'cloak'|'mothwing'|'plate'|'wardplate' — one at a time; tools.* is ownership, armour is what is worn),
 // accessories ['lamp','charm','boots','compass'] (up to 2 — pick two of four), maxHp,
 // talentPoints, talents {hardy,sharp,keen,warm,keeper,swift,efficient,slayer,herbalist,secondwind,bane,masterkeeper}, talentPanel, clouds [{x,y,t,dur}],
 // shots [{x,y,ox,oy,tx,ty,t,dur}], mimicSpots [{x,y}] (revealed mimic spots, now real mushrooms, forever),
-// wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), lastStandUses,
+// wardenSpawned, wardenDefeated, wardenActive, compassSpot {x,y,taken} (Memory Compass pickup), fishing {x,y,state,t,biteT} | null, lastStandUses,
 // nodes [{kind 'tree'|'rock'|'bush'|'stone'|'herb'|'crystal'|'seashell'|'shorecrab',x,y,
 // alive,active,regrowT,variant,species,read,text,index}] (stones also in
 // state.stones, same objects), stones [{index,x,y,text,read}], structures
@@ -47,7 +47,7 @@
 // result string ('built', 'need-wood', ...) for toasts/sounds.
 // ---------------------------------------------------------------------------
 import {
-  ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
+  ARMOUR, BEACH, BOOTS, BUILD, CHARM, COMPASS, COSTS, DAY_LENGTH, EVENTS, FISHING, GATHER, GOALS, ISLAND, LAMP, METERS, MONSTERS, PHASE_DAY_END,
   PHASE_DUSK_END, PHASE_NIGHT_END, PLAYER, SPAWN, STARTER_QUEST, STONE_TEXTS, TALENTS, WEAPONS, WOLF, ZONES,
 } from './config.js';
 import { createRandom } from './random.js';
@@ -192,8 +192,8 @@ export function createWorld(seed) {
       island: { cx: ISLAND.centre, cy: ISLAND.centre, radius: ISLAND.edge, meadowR: ZONES.meadow, wildwoodR: ZONES.wildwood },
       player: { x: SPAWN.x, y: SPAWN.y, facing: 0, moving: false, sprinting: false, chopAnim: 0, hitFlash: 0, invulnerable: 0, attackT: 0, gatherT: 0, invulnT: 0, dead: false },
       meters: { health: 100, hunger: 100, stamina: 100, sanity: 100, ember: 100 },
-      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0 },
-      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false },
+      inventory: { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0, meat: 0, glowdust: 0, root: 0, spores: 0, wisp: 0, wing: 0, shell: 0, crabmeat: 0, shroom: 0, fang: 0, heart: 0, herb: 0, resin: 0, shard: 0, salve: 0, fish: 0, eel: 0, koi: 0, pearl: 0 },
+      tools: { hatchet: false, cloak: false, torch: false, bow: false, shiv: false, mothwing: false, lamp: false, plate: false, charm: false, boots: false, blade: false, wardplate: false, compass: false, rod: false },
       weapon: 'none', // equipped weapon: 'none' | 'hatchet' | 'bow' | 'shiv' | 'blade'
       armour: 'none', // equipped armour: 'none' | 'cloak' (Thorn) | 'mothwing' (Mothwing Cloak) | 'plate' (Stoneback Plate) | 'wardplate' (Warden's Plate)
       accessories: [], // equipped accessories, up to 2 of lamp / charm / boots / compass
@@ -239,6 +239,7 @@ export function createWorld(seed) {
       wardenDefeated: false,
       wardenActive: false, // a Warden fight is under way (boss bar + minimap)
       compassSpot: null, // {x, y, taken} — the Memory Compass, once all 5 stones are read
+      fishing: null, // {x, y, state 'waiting'|'bite', t, biteT} — a cast line, or null
       outcome: null,
       outcomeReason: '',
       won: false,
@@ -2151,7 +2152,7 @@ export function createWorld(seed) {
   }
 
   function tryCraft(kind) {
-    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp', 'plate', 'charm', 'boots', 'blade', 'wardplate', 'compass'];
+    const allowed = ['hatchet', 'cloak', 'torch', 'bow', 'shiv', 'mothwing', 'lamp', 'plate', 'charm', 'boots', 'blade', 'wardplate', 'compass', 'rod'];
     // The Memory Compass is an exploration pickup, never bench-crafted:
     // an owned compass that was put away re-seats free (oldest away).
     if (kind === 'compass') {
@@ -2229,7 +2230,9 @@ export function createWorld(seed) {
         pushToast(`${names[removed]} put away — only two accessories fit.`, 'info');
       }
     }
-    let events = completeGoal('tool');
+    // A fishing rod is a tool, not an Ember tool: it never completes
+    // the 'Craft an Ember tool' goal.
+    let events = kind === 'rod' ? 0 : completeGoal('tool');
     if (!state.discoveredCraft) {
       state.discoveredCraft = true;
       addScore(GATHER.discoveryBonus, state.player.x, state.player.y - 30);
@@ -2303,6 +2306,36 @@ export function createWorld(seed) {
       pushToast(`Cooked crab meat! +${m.hunger} hunger, +${m.health} health.`, 'info');
       return { result: 'cooked', events: 0 };
     }
+    // The catch, cooked: Silverfin, Ember Eel, Golden Koi — the Koi
+    // also steadies the nerves (+sanity). Herbalist lifts them all +20%.
+    if (state.inventory.fish >= 1) {
+      state.inventory.fish -= 1;
+      const m = meal(METERS.fishHunger, METERS.fishHealth, 0);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast(`Cooked Silverfin! +${m.hunger} hunger, +${m.health} health.`, 'info');
+      return { result: 'cooked', events: 0 };
+    }
+    if (state.inventory.eel >= 1) {
+      state.inventory.eel -= 1;
+      const m = meal(METERS.eelHunger, METERS.eelHealth, 0);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast(`Cooked Ember Eel! +${m.hunger} hunger, +${m.health} health.`, 'info');
+      return { result: 'cooked', events: 0 };
+    }
+    if (state.inventory.koi >= 1) {
+      state.inventory.koi -= 1;
+      const m = meal(METERS.koiHunger, METERS.koiHealth, METERS.koiSanity);
+      state.meters.hunger = clamp(state.meters.hunger + m.hunger, 0, METERS.max);
+      state.meters.health = clamp(state.meters.health + m.health, 0, state.maxHp);
+      state.meters.sanity = clamp(state.meters.sanity + m.sanity, 0, METERS.max);
+      addScore(5, state.player.x, state.player.y - 30);
+      pushToast(`Cooked Golden Koi! +${m.hunger} hunger, +${m.health} health, +${m.sanity} sanity.`, 'info');
+      return { result: 'cooked', events: 0 };
+    }
     return { result: 'need-berries', events: 0 };
   }
 
@@ -2348,6 +2381,32 @@ export function createWorld(seed) {
       pushToast('Glowshroom feeds the Ember! +8', 'info');
       return { result: 'fed', events: completeGoal('feed') };
     }
+    // The catch burns too, cheapest first: Silverfin, Ember Eel, Golden
+    // Koi, then the Pearl — the rare ones burn last, and brightest.
+    if (state.inventory.fish >= 1) {
+      state.inventory.fish -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.fishEmber, 0, METERS.max);
+      pushToast('Silverfin feeds the Ember! +10', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.eel >= 1) {
+      state.inventory.eel -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.eelEmber, 0, METERS.max);
+      pushToast('Ember Eel feeds the Ember! +15', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.koi >= 1) {
+      state.inventory.koi -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.koiEmber, 0, METERS.max);
+      pushToast('Golden Koi feeds the Ember! +30', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
+    if (state.inventory.pearl >= 1) {
+      state.inventory.pearl -= 1;
+      state.meters.ember = clamp(state.meters.ember + METERS.pearlEmber, 0, METERS.max);
+      pushToast('Pearl feeds the Ember! +25', 'info');
+      return { result: 'fed', events: completeGoal('feed') };
+    }
     return { result: 'need-wood', events: 0 };
   }
 
@@ -2376,6 +2435,75 @@ export function createWorld(seed) {
     }
     pushToast('A wolf takes the berries — and stays to fight beside you.', 'goal');
     return { result: 'befriended', events };
+  }
+
+  // -- fishing (Batch F) --
+  /** Cast a line: needs the rod, and the keeper must stand close to the
+   *  shore — the bobber lands just past the island edge, in the water. */
+  function castLine() {
+    if (!state.tools.rod) return { result: 'need-rod', events: 0 };
+    const dCentre = dist(state.player.x, state.player.y, ISLAND.centre, ISLAND.centre);
+    if (dCentre < ISLAND.edge - FISHING.shoreDist) return { result: 'need-shore', events: 0 };
+    const dirX = dCentre > 0.01 ? (state.player.x - ISLAND.centre) / dCentre : 1;
+    const dirY = dCentre > 0.01 ? (state.player.y - ISLAND.centre) / dCentre : 0;
+    state.fishing = {
+      x: ISLAND.centre + dirX * (ISLAND.edge + FISHING.castBeyond),
+      y: ISLAND.centre + dirY * (ISLAND.edge + FISHING.castBeyond),
+      state: 'waiting',
+      t: 0,
+      biteT: FISHING.biteMin + rng() * (FISHING.biteMax - FISHING.biteMin),
+    };
+    pushToast('Line cast — wait for a bite…', 'info');
+    return { result: 'cast', events: 0 };
+  }
+
+  /** Reel in: too early and the line comes back empty; on a bite, roll
+   *  the catch table — Silverfin, night Ember Eel, Deep Isle Golden Koi,
+   *  driftwood, water-worn stone, or a rare Pearl (+25 score). */
+  function reelIn() {
+    const f = state.fishing;
+    if (!f) return { result: 'no-line', events: 0 };
+    if (f.state === 'waiting') {
+      state.fishing = null;
+      pushToast('Reeled in too early — the fish never came.', 'info');
+      return { result: 'too-early', events: 0 };
+    }
+    state.fishing = null;
+    const roll = rng();
+    const deep = zoneAt(state.player.x, state.player.y) === 'deep';
+    const night = state.phase === 'night' || state.phase === 'dusk';
+    let caught = '';
+    if (roll < FISHING.silverfin) {
+      state.inventory.fish += 1;
+      caught = 'Silverfin';
+    } else if (roll < FISHING.eel) {
+      if (night) { state.inventory.eel += 1; caught = 'Ember Eel'; }
+      else { state.inventory.fish += 1; caught = 'Silverfin'; }
+    } else if (roll < FISHING.koi) {
+      if (deep) { state.inventory.koi += 1; caught = 'Golden Koi'; }
+      else { state.inventory.fish += 1; caught = 'Silverfin'; }
+    } else if (roll < FISHING.wood) {
+      state.inventory.wood += 3;
+      caught = 'driftwood';
+    } else if (roll < FISHING.stone) {
+      state.inventory.stone += 2;
+      caught = 'water-worn stone';
+    } else {
+      state.inventory.pearl += 1;
+      addScore(FISHING.pearlScore, state.player.x, state.player.y - 30);
+      caught = 'a Pearl';
+    }
+    if (caught === 'driftwood') pushToast('Caught driftwood! +3 wood.', 'info');
+    else if (caught === 'water-worn stone') pushToast('Caught a water-worn stone! +2 stone.', 'info');
+    else if (caught === 'a Pearl') pushToast(`Caught a Pearl! +${FISHING.pearlScore} score — it burns bright in the Ember.`, 'goal');
+    else pushToast(`Caught ${caught === 'Silverfin' ? 'a' : 'an'} ${caught}! Cook it by the fire (C) or feed the Ember (Q).`, 'goal');
+    return { result: 'caught', catch: caught, events: 0 };
+  }
+
+  /** One key (O) for the whole cast: no line -> cast, line out -> reel in. */
+  function castOrReel() {
+    if (state.fishing) return reelIn();
+    return castLine();
   }
 
   // -- island events --
@@ -2676,6 +2804,23 @@ export function createWorld(seed) {
         pushToast('Something stirs in the deepest Deep Isle…', 'warn');
       }
 
+      // -- Fishing: the bite timer runs down, then the 1.2 s window —
+      // miss it and the fish is gone.
+      if (state.fishing) {
+        const f = state.fishing;
+        f.t += dt;
+        f.biteT -= dt;
+        if (f.state === 'waiting' && f.biteT <= 0) {
+          f.state = 'bite';
+          f.biteT = FISHING.biteWindow;
+          pushToast('A bite! Reel in NOW! (O)', 'warn');
+          pushFloater(f.x, f.y - 30, '!');
+        } else if (f.state === 'bite' && f.biteT <= 0) {
+          state.fishing = null;
+          pushToast('It got away…', 'info');
+        }
+      }
+
       // -- Memory Compass pickup: once all 5 stones are read it waits at
       // the spawn point; walking over it seats it in an accessory slot
       // (max 2 — the oldest accessory is put away, as always).
@@ -2806,7 +2951,7 @@ export function createWorld(seed) {
 
   return {
     state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryShootAt, tryInteract, tryBuild, tryCraft,
-    buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, toast: pushToast, toggleUi,
+    buyTalent, eatBerry, useSalve, cookMeal, feedEmber, befriendWolf, castOrReel, toast: pushToast, toggleUi,
     zoneAt, spawnWolf, placeStructure: stagePlace,
     stageGive, stageSetTime, stageSpawnWave, stagePlace,
   };

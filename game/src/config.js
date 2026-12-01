@@ -71,8 +71,19 @@ export const METERS = {
   crabmeatHealth: 8,
   shroomEmber: 8, // per glowshroom fed to the Ember (Q, when out of wood, glowdust and wisp-light)
   shardEmber: 20, // per ember shard fed to the Ember (Q, after wood — the Deep Isle's rare fuel)
+  fishEmber: 10, // per Silverfin fed to the Ember (Q, late in the chain)
+  eelEmber: 15, // per Ember Eel fed to the Ember (Q)
+  koiEmber: 30, // per Golden Koi fed to the Ember (Q — the rare catch burns brightest)
+  pearlEmber: 25, // per Pearl fed to the Ember (Q)
   resinEmber: 8, // per resin fed to the Ember (Q, after wood and shard — fuel or building, never both)
   salveHeal: 30, // Healing Salve restores this much health (Herbalist: +20%)
+  fishHunger: 80, // cooked Silverfin: hunger (Herbalist: +20%)
+  fishHealth: 8, // cooked Silverfin: health
+  eelHunger: 100, // cooked Ember Eel: hunger
+  eelHealth: 12, // cooked Ember Eel: health
+  koiHunger: 100, // cooked Golden Koi: hunger
+  koiHealth: 15, // cooked Golden Koi: health
+  koiSanity: 5, // cooked Golden Koi: sanity
   glowdustEmber: 6, // per glowdust fed to the Ember (Q, when out of wood)
   wispEmber: 15, // per wisp-light fed to the Ember (Q, when out of wood and glowdust)
   starveHealthDrain: 2, // per s at hunger 0
@@ -128,6 +139,8 @@ export const COSTS = {
   torch: { wood: 3, stone: 2, pelt: 1 },
   /** Batch B: Healing Salve — bench-crafted from Meadow herbs. */
   salve: { herb: 2 },
+  /** Batch F: Fishing Rod — bench-crafted, wood + fibre line. */
+  rod: { wood: 4, fibre: 3 },
   bow: { root: 2, fibre: 4, wood: 2 },
   shiv: { spores: 3, stone: 2 },
   /** Batch 3: Mothwing Cloak (armour) + Lure Lamp (accessory). */
@@ -142,6 +155,26 @@ export const COSTS = {
    *  bench-crafted from the Hollow Warden's Heart. */
   blade: { heart: 1, stone: 6 },
   wardplate: { heart: 1, shell: 2 },
+};
+
+/** Fishing (Batch F): cast at the shore, wait for the bite, reel in
+ *  inside the window — too early and the line comes back empty, too
+ *  late and the fish is gone. Loot table cutoffs on one rng roll:
+ *  Silverfin < silverfin, Ember Eel (night) < eel, Golden Koi (Deep
+ *  Isle shore) < koi, driftwood < wood, water-worn stone < stone,
+ *  else a Pearl (+25 score). */
+export const FISHING = {
+  shoreDist: 240, // must stand this close to the shore to cast
+  castBeyond: 50, // the bobber lands this far past the island edge
+  biteMin: 2, // seconds until a bite, min
+  biteMax: 6, // seconds until a bite, max
+  biteWindow: 1.2, // seconds to reel in once it bites
+  silverfin: 0.5,
+  eel: 0.72,
+  koi: 0.82,
+  wood: 0.9,
+  stone: 0.95,
+  pearlScore: 25,
 };
 
 export const BUILD = {
