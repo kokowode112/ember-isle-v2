@@ -135,3 +135,49 @@ to afford, impractical to steer blind in CDP).
   in-progress state failed 15/24 world tests, so the shared tree is red
   through no fault of this round — this round was verified in isolation
   in a clean worktree and committed with only its own files.
+## Round 5 — visual fixes (render.js / shots.js only, 2026-12-01 ~23:30-15:50 CST)
+- All 12 ranked evaluation items fixed, nothing skipped. Render-side only:
+  no world.js/config.js/tests changes; island radius untouched — the shore
+  comes into frame via a staged shot zoom (0.7) with the keeper anchored at
+  the eastern shore (2000,1200), Wildwood edge. Star field 70 -> 130;
+  model counts 39 stars outside the island, 23 visible (requirement >=20).
+- Night light: lantern hole x0.5, campfire hole 185 -> 200, warm
+  rgba(255,180,90,...) gradient, fire-glow alphas 0.16/0.20 -> 0.30/0.32,
+  softened stops; lantern + campfire pools now separate warm pools.
+- Keeper 1.4x, mid-teal cloak + warm trim, 8x11 lantern with halo,
+  front-facing eyes. Wolves: longer body, raised head/neck, pointed snout,
+  tail tuft + pale tip, trot bob, 3 px eyes with 12x8 halo (Alpha red),
+  Alpha 1.6x with scar, alpha label anchored above its head.
+- Cover re-staged (campfire + bench built, stocked inventory, staring wolf,
+  memory stone in frame); meadow ramp desaturated. Trees: pixel-cluster
+  blob canopies, tiered pines. Rocks/bushes/stones: variants, angular rune
+  glyphs + glow halo, proper low stump. Signal fire: pyre tiers + smoke.
+  Minimap 107x57, 2 px rings, 4-5 px outlined markers, night dim, bright
+  label. Banners merged to one centre bar (toast fallback); prompt moved
+  into the hint-bar line. Day shot at the Wildwood edge; flowers/mushrooms
+  enlarged. Title flame rebuilt from stepped pixel rectangles.
+- Extra fixes found during the round: (a) staged chop pose never rendered
+  (chopAnimOf prefers player.chopAnim, which is 0 in staged state) — stageDay
+  now sets chopAnim 0.5; (b) BUG in this round's own pine code: tier
+  triangles used t.y (-26/-38/-50) as absolute canvas y, so EVERY pine
+  rendered as a bare trunk — fixed to sy + t.y, verified at 6x crop;
+  (c) hotbar + hint-bar + day toast hardcoded build costs, stale after
+  Round 4's balance change (campfire 5/3 -> 8/5, bench 6/4 -> 10/6, signal
+  10/5 -> 16/8, hatchet 4/2 -> 6/4) — now read from config.js COSTS via
+  costStr/afford helpers; staged cover inventory wood 8 -> 10 so the bench
+  still shows affordable; (d) bench moved below the keeper (px, py+130)
+  after it first sat on the keeper's head.
+- Size: render.js 103,157 -> 101,686 (-1,471); shots.js 19,075 -> 19,769
+  (+694); combined -777 bytes vs e505509/HEAD baseline. Funded by
+  compressing header contracts and removing restating comments.
+- Verification: clean worktree on e505509 + these two files 24/24 pass;
+  clean worktree on HEAD 1191a6a + these two files 30/30 pass, 0 fail;
+  shared tree 30/30 pass. `node --check` OK on both files. Dossier build
+  exit 0, text 163,811 / 163,840 bytes. Screenshots 1280x720:
+  1-start 168,067; 2-day 175,395; 3-night 127,793; 4-end 97,273 (all
+  <=256 KiB), zero uncaught exceptions, all 4 visually inspected
+  (incl. 3x/6x crops of keeper, wolves, minimap, runes, bench, pine).
+- NOTE: the branch moved during this round — the parallel agent's balance
+  rework landed as 2956ddd ("Round 4") + 1191a6a (win-bot fix); this round
+  was re-verified and re-rendered against HEAD 1191a6a and commits on top
+  of it. That Round 4 has no log entry in this file.

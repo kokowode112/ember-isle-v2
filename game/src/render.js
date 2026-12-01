@@ -1,30 +1,15 @@
 // Ember Isle v2 — 2.5D isometric renderer. Drawing only: world state in,
-// pixels out. No rules, no network, no image files. All sprites are
-// hand-built pixel art in code — 2-3 px detail, dark outlines, two-tone
-// shading, Terraria-style: soft terrain, layered trees, faceted boulders,
-// glowing Ember light, violet shadows, warm fire glow, chunky HUD.
+// pixels out. No rules, no network, no image files. Sprites are hand-built
+// pixel art in code — 2-3 px detail, dark outlines, two-tone shading.
+import { COSTS } from './config.js';
 //
-// ISO (shared contract with input.js): screenX = wx - wy, screenY =
-// (wx + wy) / 2, camera centred on the keeper at logical (640, 400).
-// Inverse: wx = (sx + 2*sy) / 2, wy = (2*sy - sx) / 2 (after removing
-// the camera offset). One 32-unit tile draws as a 64x32 diamond; the
-// camera smooths toward the keeper (lerp, snap on big jumps).
-//
-// STATE CONTRACT (mirrors world.js — do not rename; all reads defensive):
-// seed, elapsed, day, timeOfDay, phase ('day'|'dusk'|'night'|'dawn'),
-// phaseT, zone, deepWarning, player {x,y,facing,moving,sprinting,
-// attackT,gatherT,invulnT}, meters {health,hunger,stamina,sanity,ember}
-// 0..100, inventory {wood,stone,berries,fibre,pelt}, tools
-// {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush',x,y,alive,
-// regrowT}], stones [{index,x,y,text,read}], structures [{kind
-// 'campfire'|'shelter'|'bench'|'signal'|'trap',x,y,lit}], wolves [{id,
-// kind 'wolf'|'alpha',x,y,hp,maxHp,mode,stareT,wave,tamed,biteT,attackT,
-// wanderX,wanderY}], particles [], floaters [{x,y,text,life,maxLife}]
-// (life counts DOWN), goals/starter [{id,label,done}], banner/toasts,
-// dawnSummary, score, nightsSurvived, friends, stonesRead, eventsSeen,
-// woodGathered, shake, lightRadius, sanityFray, outcome, outcomeReason,
-// runStory, newBest, ui {minimap, muted}. Island: centre 1200,1200,
-// edge 1150, Meadow < 520, Wildwood < 950; state.island overrides it.
+// ISO (shared with input.js): screenX = wx - wy, screenY = (wx + wy) / 2,
+// camera centred on the keeper at logical (640, 400). Inverse: wx =
+// (sx + 2*sy) / 2, wy = (2*sy - sx) / 2 (after the camera offset). One
+// 32-unit tile draws as a 64x32 diamond; the camera lerps to the keeper.
+// shotZoom (state) pulls the camera out for staged shots (<1 shows shore).
+// State contract mirrors world.js (defensive reads); island centre
+// 1200,1200, edge 1150, Meadow < 520, Wildwood < 950; state.island wins.
 // ---------------------------------------------------------------------------
 
 export const SCREEN_TITLE = 'title';
@@ -37,9 +22,8 @@ export const VIEW = { width: 1280, height: 720 };
 export const TILE = 32;
 export const DAY_LENGTH = 180;
 
-// Endesga-32 zone palettes, locked ramps: [light, base, dark, deep].
 export const ZONE = {
-  meadow: { light: '#79d95f', base: '#63c74d', dark: '#4da63a', deep: '#3f8f31', edge: '#357a28' },
+  meadow: { light: '#6fc45e', base: '#5cb848', dark: '#489a36', deep: '#3b8030', edge: '#326e26' },
   wildwood: { light: '#4c9a55', base: '#3e8948', dark: '#2f6e39', deep: '#265c2e', edge: '#1e4d24' },
   deep: { light: '#215055', base: '#193c3e', dark: '#122b2d', deep: '#0e2224', edge: '#0a1a1c' },
 };
@@ -58,6 +42,16 @@ function hash2(x, y, seed) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 974634211)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** '8 wood · 5 stone' from a COSTS entry; '' when the entry is missing. */
+function costStr(c) {
+  if (!c || typeof c !== 'object') return '';
+  return Object.keys(c).map((k) => `${c[k]} ${k}`).join(' · ');
+}
+function afford(c, inv) {
+  if (!c || typeof c !== 'object') return false;
+  return Object.keys(c).every((k) => num(inv[k], 0) >= c[k]);
 }
 
 function num(v, d) {
@@ -218,6 +212,7 @@ export function createRenderer(canvas) {
   const lightCtx = light.getContext('2d');
   const cam = { x: 0, y: 0, snapped: false };
   let clock = 0;
+  let zoom = 1; // shot zoom (state.shotZoom): 1 in play, <1 to pull the shore in frame
   let lastNow = 0;
   const fonts = new Map();
   const drawList = [];
@@ -286,17 +281,11 @@ export function createRenderer(canvas) {
     context.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   }
 
-  /** Orange-brown starter-quest panel (v1 style). */
+  /** Orange-brown starter-quest panel (v1 style): panel + orange top edge. */
   function questPanel(x, y, w, h) {
-    context.fillStyle = '#0c0f18';
-    context.fillRect(x + 3, y + 4, w, h);
-    context.fillStyle = 'rgba(146, 90, 32, 0.94)';
-    context.fillRect(x, y, w, h);
+    panel(x, y, w, h, 'rgba(146, 90, 32, 0.94)');
     context.fillStyle = '#e8a34c';
     context.fillRect(x, y, w, 3);
-    context.strokeStyle = '#5a3a12';
-    context.lineWidth = 1;
-    context.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   }
 
   function diamondPath(cx, cy, hw, hh) {
@@ -328,8 +317,8 @@ export function createRenderer(canvas) {
 
   function worldToScreen(x, y) {
     return {
-      x: VIEW.width / 2 + (x - y - cam.x),
-      y: 400 + ((x + y) * 0.5 - cam.y),
+      x: VIEW.width / 2 + (x - y - cam.x) * zoom,
+      y: 400 + ((x + y) * 0.5 - cam.y) * zoom,
     };
   }
 
@@ -337,10 +326,9 @@ export function createRenderer(canvas) {
    *  camera (the exact inverse of worldToScreen, so clicks land exactly
    *  where the frame shows them, even while the camera is catching up). */
   function screenToWorld(sx, sy) {
-    return isoUnproject(sx - VIEW.width / 2 + cam.x, sy - 400 + cam.y);
+    return isoUnproject((sx - VIEW.width / 2) / zoom + cam.x, (sy - 400) / zoom + cam.y);
   }
 
-  // -- Ground: soft continuous terrain, faint patch tints ----------------------
   function drawGround(state, island, seed, dark) {
     const seaGrad = context.createLinearGradient(0, 0, 0, VIEW.height);
     seaGrad.addColorStop(0, dark > 0.5 ? '#0d1f33' : SEA.base);
@@ -355,11 +343,13 @@ export function createRenderer(canvas) {
       context.fillRect(wx + 40, wy + 8, 40, 2);
     }
 
+    const hw = VIEW.width / 2 / zoom;
+    const hh = VIEW.height / 2 / zoom;
     const corners = [
-      isoUnproject(-VIEW.width / 2 + cam.x, -VIEW.height / 2 + cam.y),
-      isoUnproject(VIEW.width / 2 + cam.x, -VIEW.height / 2 + cam.y),
-      isoUnproject(-VIEW.width / 2 + cam.x, VIEW.height / 2 + cam.y),
-      isoUnproject(VIEW.width / 2 + cam.x, VIEW.height / 2 + cam.y),
+      isoUnproject(-hw + cam.x, -hh + cam.y),
+      isoUnproject(hw + cam.x, -hh + cam.y),
+      isoUnproject(-hw + cam.x, hh + cam.y),
+      isoUnproject(hw + cam.x, hh + cam.y),
     ];
     let minX = Infinity;
     let maxX = -Infinity;
@@ -461,7 +451,6 @@ export function createRenderer(canvas) {
       context.fillStyle = '#3e7a80';
       context.fillRect(sx - 4 + d4 * 12, sy - 2, 2, 2);
     }
-    // Soft blotch across the tile: mottled terrain, not a grid cell.
     if (d4 > 0.55) {
       context.globalAlpha = 0.10;
       context.fillStyle = zone === 'deep' ? '#0e2224' : zone === 'wildwood' ? '#265c2e' : '#3f8f31';
@@ -482,16 +471,16 @@ export function createRenderer(canvas) {
     }
     if (zone === 'meadow' && d2 < 0.14) {
       context.fillStyle = d2 < 0.05 ? '#f2e3a0' : d2 < 0.09 ? '#e88bb0' : '#f2f0e4';
-      context.fillRect(sx - 10 + d1 * 20, sy - 8 + d3 * 12, 3, 3);
+      context.fillRect(sx - 10 + d1 * 20, sy - 8 + d3 * 12, 4, 4);
       context.fillStyle = '#3f8f31';
       context.fillRect(sx - 8 + d1 * 20, sy - 2 + d3 * 12, 1, 3);
     } else if (zone === 'wildwood' && d2 < 0.14) {
       const mx = sx - 10 + d1 * 20;
       const my = sy - 6 + d3 * 12;
       context.fillStyle = '#f2f0e4';
-      context.fillRect(mx, my + 2, 2, 3);
+      context.fillRect(mx, my + 3, 2, 3);
       context.fillStyle = '#e8862e';
-      context.fillRect(mx - 2, my, 6, 3);
+      context.fillRect(mx - 3, my, 8, 4);
       context.fillStyle = '#f2c94c';
       context.fillRect(mx - 1, my + 1, 2, 1);
     } else if (zone === 'deep' && d2 < 0.14) {
@@ -499,9 +488,9 @@ export function createRenderer(canvas) {
         const mx = sx - 10 + d1 * 20;
         const my = sy - 6 + d3 * 12;
         context.fillStyle = '#cfe8d8';
-        context.fillRect(mx, my + 2, 2, 3);
+        context.fillRect(mx, my + 3, 2, 3);
         context.fillStyle = '#7ef0d4';
-        context.fillRect(mx - 2, my, 6, 3);
+        context.fillRect(mx - 3, my, 8, 4);
       } else {
         const mx = sx - 8 + d1 * 16;
         const my = sy - 4 + d3 * 10;
@@ -530,7 +519,6 @@ export function createRenderer(canvas) {
     }
   }
 
-  // -- Sprites: chunky pixel art, dark outlines, two-tone shading -------------
   function groundShadow(sx, sy, w) {
     context.fillStyle = SHADOW;
     context.beginPath();
@@ -538,14 +526,16 @@ export function createRenderer(canvas) {
     context.fill();
   }
 
+  /** Stepped pixel cluster: two crossed rects, no arcs — chunky pixel foliage. */
+  function blob(x, y, r) {
+    context.fillRect(x - r, y - r * 0.55, r * 2, r * 1.1);
+    context.fillRect(x - r * 0.55, y - r, r * 1.1, r * 2);
+  }
+
   /** Dark outline blob behind a canopy cluster, so the silhouette reads. */
   function canopyOutline(cx, baseY, blobs, color) {
     context.fillStyle = color;
-    for (const b of blobs) {
-      context.beginPath();
-      context.arc(cx + b[0], baseY + b[1], b[2] + 2, 0, Math.PI * 2);
-      context.fill();
-    }
+    for (const b of blobs) blob(cx + b[0], baseY + b[1], b[2] + 2);
   }
 
   function drawTree(sx, sy, variant, zone, seed) {
@@ -558,7 +548,6 @@ export function createRenderer(canvas) {
         ? ['#265c2e', '#3e8948', '#6fbf72']
         : ['#3f8f31', '#4da63a', '#8be06e'];
     const outline = zone === 'deep' ? '#0e2a22' : '#1e4d24';
-    // Trunk with bark dashes + root flares (roots overlap the ground shadow).
     context.fillStyle = '#3a2412';
     context.fillRect(sx - 4, sy - 30, 8, 30);
     context.fillStyle = '#5a3a22';
@@ -586,30 +575,30 @@ export function createRenderer(canvas) {
     if (variant === 1) {
       // Pine: stacked tiers, each overlapping the one below (connected silhouette).
       const tiers = [
-        { w: 15, y: -26, h: 16 },
-        { w: 20, y: -38, h: 17 },
-        { w: 25, y: -50, h: 18 },
+        { w: 13, y: -26, h: 16 },
+        { w: 19, y: -38, h: 17 },
+        { w: 26, y: -50, h: 18 },
       ];
       for (const t of tiers) {
         context.fillStyle = outline;
         context.beginPath();
-        context.moveTo(cx, t.y - t.h - 2);
-        context.lineTo(cx + t.w + 2, t.y + 8);
-        context.lineTo(cx - t.w - 2, t.y + 8);
+        context.moveTo(cx, sy + t.y - t.h - 2);
+        context.lineTo(cx + t.w + 2, sy + t.y + 8);
+        context.lineTo(cx - t.w - 2, sy + t.y + 8);
         context.closePath();
         context.fill();
         context.fillStyle = greens[0];
         context.beginPath();
-        context.moveTo(cx, t.y - t.h);
-        context.lineTo(cx + t.w, t.y + 8);
-        context.lineTo(cx - t.w, t.y + 8);
+        context.moveTo(cx, sy + t.y - t.h);
+        context.lineTo(cx + t.w, sy + t.y + 8);
+        context.lineTo(cx - t.w, sy + t.y + 8);
         context.closePath();
         context.fill();
         context.fillStyle = greens[1];
         context.beginPath();
-        context.moveTo(cx, t.y - t.h);
-        context.lineTo(cx + t.w - 6, t.y + 6);
-        context.lineTo(cx - t.w + 8, t.y + 6);
+        context.moveTo(cx, sy + t.y - t.h);
+        context.lineTo(cx + t.w - 6, sy + t.y + 6);
+        context.lineTo(cx - t.w + 8, sy + t.y + 6);
         context.closePath();
         context.fill();
       }
@@ -625,9 +614,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < blobs.length; i += 1) {
       const b = blobs[i];
       context.fillStyle = greens[i % 2 === 0 ? 0 : 1];
-      context.beginPath();
-      context.arc(cx + b[0], sy + b[1], b[2], 0, Math.PI * 2);
-      context.fill();
+      blob(cx + b[0], sy + b[1], b[2]);
     }
     context.fillStyle = greens[2];
     context.fillRect(cx - 14, sy - 62, 4, 3);
@@ -648,11 +635,12 @@ export function createRenderer(canvas) {
   function drawRock(sx, sy, variant) {
     groundShadow(sx, sy, 17);
     const outline = '#22222e';
+    const tall = variant === 1 ? -30 : variant === 2 ? -18 : -24; // tall / squat / plain
     context.fillStyle = outline;
     context.beginPath();
     context.moveTo(sx - 17, sy + 1);
     context.lineTo(sx - 13, sy - 17);
-    context.lineTo(sx + 2, sy - 24);
+    context.lineTo(sx + 2, sy + tall);
     context.lineTo(sx + 16, sy - 13);
     context.lineTo(sx + 15, sy + 1);
     context.closePath();
@@ -661,7 +649,7 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.moveTo(sx - 15, sy);
     context.lineTo(sx - 11, sy - 15);
-    context.lineTo(sx + 2, sy - 21);
+    context.lineTo(sx + 2, sy + tall + 3);
     context.lineTo(sx + 14, sy - 11);
     context.lineTo(sx + 13, sy);
     context.closePath();
@@ -669,7 +657,7 @@ export function createRenderer(canvas) {
     context.fillStyle = '#aab2c0';
     context.beginPath();
     context.moveTo(sx - 11, sy - 15);
-    context.lineTo(sx + 2, sy - 21);
+    context.lineTo(sx + 2, sy + tall + 3);
     context.lineTo(sx + 8, sy - 10);
     context.lineTo(sx - 4, sy - 7);
     context.closePath();
@@ -691,6 +679,10 @@ export function createRenderer(canvas) {
       context.fillRect(sx - 8, sy - 6, 3, 2);
       context.fillStyle = '#c8d0dc';
       context.fillRect(sx + 6, sy - 8, 2, 2);
+    } else if (variant === 2) {
+      context.fillStyle = '#4da63a';
+      context.fillRect(sx - 6, sy - 12, 5, 3);
+      context.fillRect(sx + 2, sy - 9, 4, 2);
     }
   }
 
@@ -702,16 +694,16 @@ export function createRenderer(canvas) {
     for (let i = 0; i < blobs.length; i += 1) {
       const b = blobs[i];
       context.fillStyle = i % 2 === 0 ? '#265c2e' : '#3e8948';
-      context.beginPath();
-      context.arc(sx + b[0], sy + b[1], b[2], 0, Math.PI * 2);
-      context.fill();
+      blob(sx + b[0], sy + b[1], b[2]);
     }
     context.fillStyle = '#5aa864';
     context.fillRect(sx - 6, sy - 18, 3, 3);
     context.fillRect(sx + 4, sy - 20, 3, 3);
     const berries = variant === 1
       ? [[-9, -10], [4, -17], [11, -8]]
-      : [[-7, -15], [6, -10], [0, -19], [11, -15]];
+      : variant === 2
+        ? [[-10, -8], [-2, -18], [8, -14]]
+        : [[-7, -15], [6, -10], [0, -19], [11, -15]];
     for (const b of berries) {
       context.fillStyle = '#d23c4e';
       context.fillRect(sx + b[0] - 1, sy + b[1] - 1, 4, 4);
@@ -725,7 +717,6 @@ export function createRenderer(canvas) {
     const lean = variant === 1 ? -3 : variant === 2 ? 3 : 0;
     const topX = sx + lean;
     const outline = '#14141e';
-    // Faced menhir: dark outline, two-tone front face, base stones.
     context.fillStyle = outline;
     context.beginPath();
     context.moveTo(sx - 11, sy + 1);
@@ -753,15 +744,32 @@ export function createRenderer(canvas) {
     context.fillStyle = '#3a4358';
     context.fillRect(sx - 12, sy - 3, 5, 4);
     context.fillRect(sx + 7, sy - 3, 5, 4);
-    // Rune glyphs: glow bright when the Ember is strong enough to read.
+    // Rune glyphs, one angular shape per stone: glow bright when readable.
     const runeColor = glow ? '#8ff5e0' : read ? '#5ec8b8' : '#2e3748';
     context.fillStyle = runeColor;
     const rx = topX - 2;
-    context.fillRect(rx, sy - 46, 4, 4);
-    context.fillRect(rx, sy - 38, 4, 8);
-    context.fillRect(rx, sy - 26, 4, 4);
-    context.fillRect(rx, sy - 18, 4, 8);
+    if (variant === 1) { // triple bar
+      context.fillRect(rx - 3, sy - 46, 10, 3);
+      context.fillRect(rx - 3, sy - 38, 10, 3);
+      context.fillRect(rx - 3, sy - 30, 10, 3);
+      context.fillRect(rx, sy - 24, 4, 8);
+    } else if (variant === 2) { // crossed
+      context.fillRect(rx - 2, sy - 46, 3, 3);
+      context.fillRect(rx + 3, sy - 46, 3, 3);
+      context.fillRect(rx, sy - 42, 4, 4);
+      context.fillRect(rx - 2, sy - 36, 3, 3);
+      context.fillRect(rx + 3, sy - 36, 3, 3);
+      context.fillRect(rx, sy - 28, 4, 8);
+    } else { // zigzag
+      context.fillRect(rx - 3, sy - 46, 4, 4);
+      context.fillRect(rx + 1, sy - 42, 4, 4);
+      context.fillRect(rx - 3, sy - 38, 4, 4);
+      context.fillRect(rx + 1, sy - 34, 4, 4);
+      context.fillRect(rx, sy - 28, 4, 8);
+    }
     if (glow) {
+      context.fillStyle = 'rgba(143, 245, 224, 0.15)';
+      context.fillRect(topX - 10, sy - 53, 20, 44);
       context.fillStyle = 'rgba(143, 245, 224, 0.30)';
       context.fillRect(topX - 7, sy - 50, 14, 38);
       context.fillStyle = '#c8fff2';
@@ -788,7 +796,6 @@ export function createRenderer(canvas) {
   function drawCampfire(sx, sy, lit, big) {
     groundShadow(sx, sy, big ? 26 : 17);
     const scale = big ? 1.5 : 1;
-    // Stone ring: individual stones with dark outline.
     for (let i = 0; i < 7; i += 1) {
       const a = (i / 7) * Math.PI * 2;
       const px = sx + Math.cos(a) * 14 * scale;
@@ -800,7 +807,6 @@ export function createRenderer(canvas) {
       context.fillStyle = '#aab2c0';
       context.fillRect(px - 2, py - 2, 2, 2);
     }
-    // Crossed logs with end rings.
     context.save();
     context.translate(sx, sy - 4 * scale);
     context.rotate(0.5);
@@ -818,6 +824,17 @@ export function createRenderer(canvas) {
     context.fillStyle = '#c8a24a';
     context.fillRect(10 * scale, -2, 2, 4);
     context.restore();
+    if (big) {
+      // Signal pyre: stacked log tiers rising above the ring.
+      context.fillStyle = '#3a2412';
+      context.fillRect(sx - 18, sy - 12, 36, 5);
+      context.fillStyle = '#5a3a22';
+      context.fillRect(sx - 13, sy - 18, 26, 5);
+      context.fillStyle = '#7a5230';
+      context.fillRect(sx - 8, sy - 24, 16, 5);
+      context.fillStyle = '#a8763e';
+      context.fillRect(sx - 18, sy - 12, 36, 2);
+    }
     if (!lit) {
       context.fillStyle = '#4a4a52';
       context.fillRect(sx - 3, sy - 6 * scale, 6, 3);
@@ -826,19 +843,28 @@ export function createRenderer(canvas) {
     const flick = Math.sin(clock * 9 + sx * 0.3) * 0.5 + Math.sin(clock * 23 + sy) * 0.5;
     const flick2 = Math.sin(clock * 13 + sx * 0.7) * 0.5 + Math.sin(clock * 29 + sy * 0.5) * 0.5;
     context.fillStyle = '#e8862e';
-    flameShape(sx, sy - 4 * scale, 28 * scale, 12 * scale, flick);
+    flameShape(sx, sy - 4 * scale, 34 * scale, 12 * scale, flick);
     context.fillStyle = '#f2c94c';
-    flameShape(sx, sy - 4 * scale, 18 * scale, 8 * scale, flick2);
+    flameShape(sx, sy - 4 * scale, 22 * scale, 8 * scale, flick2);
     context.fillStyle = '#fdf3c8';
-    flameShape(sx, sy - 4 * scale, 10 * scale, 4 * scale, flick * 0.5);
+    flameShape(sx, sy - 4 * scale, 12 * scale, 4 * scale, flick * 0.5);
     context.fillStyle = '#ff9a3d';
     context.fillRect(sx - 6 * scale, sy - 6 * scale, 2, 2);
     context.fillRect(sx + 4 * scale, sy - 5 * scale, 2, 2);
+    if (big) {
+      // Smoke column: rising grey puffs, drifting with the wind.
+      for (let i = 0; i < 3; i += 1) {
+        const rise = (clock * 14 + i * 30) % 90;
+        context.globalAlpha = 0.25 * (1 - rise / 90);
+        context.fillStyle = '#9aa0ae';
+        context.fillRect(sx + 2 + rise * 0.15, sy - 46 - rise, 6 + rise * 0.08, 6 + rise * 0.08);
+      }
+      context.globalAlpha = 1;
+    }
   }
 
   function drawShelter(sx, sy) {
     groundShadow(sx, sy, 21);
-    // Lean-to: plank triangle with plank lines, leaf roof, dark entrance.
     context.fillStyle = '#14141e';
     context.beginPath();
     context.moveTo(sx - 24, sy + 1);
@@ -889,19 +915,21 @@ export function createRenderer(canvas) {
 
   function drawBench(sx, sy) {
     groundShadow(sx, sy, 19);
-    // Workbench: slab with wood grain, legs, hammer + axe + ember glow.
+    // Workbench: wide slab with wood grain, legs, hammer + axe + ember glow.
     context.fillStyle = '#14141e';
-    context.fillRect(sx - 21, sy - 16, 42, 10);
+    context.fillRect(sx - 26, sy - 16, 52, 10);
     context.fillStyle = '#5a3a22';
-    context.fillRect(sx - 17, sy - 8, 4, 10);
-    context.fillRect(sx + 13, sy - 8, 4, 10);
+    context.fillRect(sx - 22, sy - 8, 5, 12);
+    context.fillRect(sx + 17, sy - 8, 5, 12);
     context.fillStyle = '#7a5230';
-    context.fillRect(sx - 20, sy - 15, 40, 7);
+    context.fillRect(sx - 25, sy - 15, 50, 7);
     context.fillStyle = '#a8763e';
-    context.fillRect(sx - 20, sy - 15, 40, 2);
+    context.fillRect(sx - 25, sy - 15, 50, 2);
     context.fillStyle = '#5a3a22';
-    context.fillRect(sx - 10, sy - 12, 20, 1);
-    context.fillRect(sx - 4, sy - 10, 14, 1);
+    context.fillRect(sx - 12, sy - 12, 24, 1);
+    context.fillRect(sx - 5, sy - 10, 16, 1);
+    context.fillStyle = '#a8763e';
+    context.fillRect(sx + 16, sy - 20, 8, 3);
     context.fillStyle = '#8b93a3';
     context.fillRect(sx - 12, sy - 23, 7, 4);
     context.fillStyle = '#c8a24a';
@@ -916,7 +944,6 @@ export function createRenderer(canvas) {
     context.fill();
     context.fillStyle = '#7a5230';
     context.fillRect(sx + 8, sy - 18, 2, 5);
-    // Ember glow on the bench (pulsing).
     const pulse = 0.5 + Math.sin(clock * 3 + sx) * 0.25;
     context.fillStyle = `rgba(242, 140, 40, ${pulse})`;
     context.fillRect(sx - 2, sy - 21, 4, 4);
@@ -956,20 +983,19 @@ export function createRenderer(canvas) {
     const moving = player.moving === true;
     const bob = moving ? Math.abs(Math.sin(clock * 10)) * 2 : Math.sin(clock * 2) * 1;
     const chop = chopAnimOf(player);
-    groundShadow(sx, sy, 14);
+    groundShadow(sx, sy, 20);
     const y = sy - bob;
-    // Walk frame: feet alternate while moving, planted while idle.
     const stepPhase = moving ? Math.sin(clock * 10) : 0;
     context.save();
     context.translate(sx, y);
-    context.scale(flip, 1);
+    context.scale(flip * 1.4, 1.4);
     context.fillStyle = '#14141e';
     const f1 = moving ? stepPhase * 3 : 0;
     const f2 = moving ? -stepPhase * 3 : 0;
     context.fillRect(-6 + f1, -3, 5, 3);
     context.fillRect(1 + f2, -3, 5, 3);
-    // Cloak: hooded, dark teal, dark outline, two-tone.
-    context.fillStyle = '#12262e';
+    // Cloak: hooded, mid-teal with warm trim, dark outline, two-tone.
+    context.fillStyle = '#16424e';
     context.beginPath();
     context.moveTo(-11, 0);
     context.lineTo(-8, -27);
@@ -977,7 +1003,7 @@ export function createRenderer(canvas) {
     context.lineTo(11, 0);
     context.closePath();
     context.fill();
-    context.fillStyle = '#23404a';
+    context.fillStyle = '#2f6a72';
     context.beginPath();
     context.moveTo(-9, 0);
     context.lineTo(-7, -26);
@@ -985,7 +1011,7 @@ export function createRenderer(canvas) {
     context.lineTo(9, 0);
     context.closePath();
     context.fill();
-    context.fillStyle = '#2f5a66';
+    context.fillStyle = '#4a97a0';
     context.beginPath();
     context.moveTo(-9, 0);
     context.lineTo(-7, -26);
@@ -993,39 +1019,40 @@ export function createRenderer(canvas) {
     context.lineTo(-2, 0);
     context.closePath();
     context.fill();
-    context.fillStyle = '#12262e';
+    context.fillStyle = '#16424e';
     context.fillRect(-7, -2, 2, 2);
     context.fillRect(1, -2, 2, 2);
     context.fillStyle = '#c8a24a';
     context.fillRect(-7, -11, 14, 2);
     context.fillRect(-1, -12, 3, 4);
-    // Hood + face shadow + glowing eyes.
-    context.fillStyle = '#12262e';
+    // Hood + face shadow + glowing eyes, front-facing while idle.
+    context.fillStyle = '#16424e';
     context.beginPath();
     context.arc(0, -31, 9, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = '#1d3038';
+    context.fillStyle = '#2a5a63';
     context.beginPath();
     context.arc(0, -31, 8, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = '#0c0f18';
     context.beginPath();
-    context.arc(2, -31, 5, 0, Math.PI * 2);
+    context.arc(0, -31, 5, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = '#f2e3a0';
+    context.fillRect(-3, -32, 2, 2);
     context.fillRect(2, -32, 2, 2);
-    context.fillRect(5, -32, 2, 2);
-    // Lantern arm: warm glow dot + tiny lantern (swings with the walk).
+    // Lantern: a visible glowing object with a halo (swings with the walk).
     const swing = chop > 0 ? -chop * 14 : Math.sin(clock * 2) * 1 + stepPhase * 1.5;
+    context.fillStyle = 'rgba(255, 179, 71, 0.25)';
+    context.fillRect(-22, -26 + swing * 0.3, 15, 18);
     context.fillStyle = '#7a5230';
     context.fillRect(-13, -21 + swing * 0.3, 6, 3);
     context.fillStyle = '#3a2c14';
-    context.fillRect(-17, -19 + swing * 0.3, 5, 8);
+    context.fillRect(-18, -20 + swing * 0.3, 8, 11);
     context.fillStyle = '#ffb347';
-    context.fillRect(-16, -17 + swing * 0.3, 3, 4);
+    context.fillRect(-17, -18 + swing * 0.3, 6, 7);
     context.fillStyle = '#fdf3c8';
-    context.fillRect(-16, -17 + swing * 0.3, 1, 2);
-    // Hatchet arm when chopping / attacking (attack frame).
+    context.fillRect(-16, -17 + swing * 0.3, 3, 3);
     if (chop > 0) {
       context.save();
       context.translate(8, -23);
@@ -1043,7 +1070,7 @@ export function createRenderer(canvas) {
       context.globalAlpha = flash * 0.6;
       context.fillStyle = '#ffffff';
       context.beginPath();
-      context.ellipse(sx, sy - 17, 11, 19, 0, 0, Math.PI * 2);
+      context.ellipse(sx, sy - 24, 15, 26, 0, 0, Math.PI * 2);
       context.fill();
       context.globalAlpha = 1;
     }
@@ -1052,7 +1079,7 @@ export function createRenderer(canvas) {
       context.globalAlpha = 0.35;
       context.fillStyle = '#ffffff';
       context.beginPath();
-      context.ellipse(sx, sy - 17, 11, 19, 0, 0, Math.PI * 2);
+      context.ellipse(sx, sy - 24, 15, 26, 0, 0, Math.PI * 2);
       context.fill();
       context.globalAlpha = 1;
     }
@@ -1061,33 +1088,36 @@ export function createRenderer(canvas) {
   function drawWolf(sx, sy, wolf, dark, facing, flash) {
     const alpha = wolf.kind === 'alpha' || wolf.alpha === true;
     const tamed = wolf.tamed === true;
-    const scale = alpha ? 1.35 : 1;
+    const scale = alpha ? 1.6 : 1;
     const flip = Math.cos(facing) < 0 ? -1 : 1;
     const wstate = wolf.mode || wolf.state || 'wander';
     const moving = wstate === 'chase' || wstate === 'wander';
-    const trot = moving ? Math.sin(clock * 12 + sx * 0.1) * 3 : 0;
-    groundShadow(sx, sy, alpha ? 21 : 16);
+    const trot = moving ? Math.sin(clock * 12 + sx * 0.1) * 4 : 0;
+    groundShadow(sx, sy, alpha ? 24 : 16);
     context.save();
-    context.translate(sx, sy);
+    context.translate(sx, sy - (moving ? Math.abs(trot) * 0.4 : 0));
     context.scale(flip * scale, scale);
     const fur = alpha ? '#2b2530' : tamed ? '#5a5f6e' : '#6e7686';
     const furDark = alpha ? '#17121a' : '#4a5060';
     const furLight = alpha ? '#54455e' : '#9aa2b2';
     const outline = alpha ? '#0e0a10' : '#2c2f38';
+    // Tail tuft: bushy, raised, pale tip — never a flat hippo rear.
     context.fillStyle = outline;
     context.beginPath();
-    context.moveTo(-14, -16);
-    context.lineTo(-26, -24 - trot * 0.5);
-    context.lineTo(-20, -10);
+    context.moveTo(-14, -18);
+    context.lineTo(-28, -28 - trot * 0.5);
+    context.lineTo(-20, -8);
     context.closePath();
     context.fill();
-    context.fillStyle = furDark;
+    context.fillStyle = fur;
     context.beginPath();
-    context.moveTo(-14, -16);
-    context.lineTo(-24, -22 - trot * 0.5);
-    context.lineTo(-20, -12);
+    context.moveTo(-15, -17);
+    context.lineTo(-26, -25 - trot * 0.5);
+    context.lineTo(-21, -11);
     context.closePath();
     context.fill();
+    context.fillStyle = furLight;
+    context.fillRect(-28, -29 - trot * 0.5, 4, 4);
     context.fillStyle = outline;
     context.fillRect(-11, -9, 5, 9 + (trot > 0 ? trot : 0));
     context.fillRect(-5, -9, 5, 9 - (trot > 0 ? trot : 0));
@@ -1098,78 +1128,86 @@ export function createRenderer(canvas) {
     context.fillRect(-4, -8, 3, 8 - (trot > 0 ? trot : 0));
     context.fillRect(5, -8, 3, 8 - (trot > 0 ? trot : 0));
     context.fillRect(10, -8, 3, 8 + (trot > 0 ? trot : 0));
+    // Longer body, raised neck, head held high — a wolf, not a hippo.
     context.fillStyle = outline;
     context.beginPath();
-    context.ellipse(0, -14, 17, 10, 0, 0, Math.PI * 2);
+    context.ellipse(0, -13, 20, 9, 0, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = fur;
     context.beginPath();
-    context.ellipse(0, -14, 15, 8, 0, 0, Math.PI * 2);
+    context.ellipse(0, -13, 18, 7, 0, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = furLight;
     context.beginPath();
-    context.ellipse(2, -17, 10, 5, 0, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = outline;
-    context.beginPath();
-    context.arc(14, -22, 8, 0, Math.PI * 2);
+    context.ellipse(1, -16, 11, 4, 0, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = fur;
     context.beginPath();
-    context.arc(14, -22, 7, 0, Math.PI * 2);
+    context.moveTo(6, -20);
+    context.lineTo(14, -30);
+    context.lineTo(18, -16);
+    context.closePath();
     context.fill();
     context.fillStyle = outline;
     context.beginPath();
-    context.moveTo(9, -27);
-    context.lineTo(11, -34);
-    context.lineTo(15, -27);
+    context.arc(16, -25, 8, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = fur;
+    context.beginPath();
+    context.arc(16, -25, 7, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = outline;
+    context.beginPath();
+    context.moveTo(10, -30);
+    context.lineTo(12, -38);
+    context.lineTo(16, -30);
     context.closePath();
     context.fill();
     context.beginPath();
-    context.moveTo(15, -27);
-    context.lineTo(18, -34);
-    context.lineTo(21, -27);
+    context.moveTo(16, -30);
+    context.lineTo(19, -38);
+    context.lineTo(22, -30);
     context.closePath();
     context.fill();
     context.fillStyle = fur;
     context.beginPath();
-    context.moveTo(10, -27);
-    context.lineTo(12, -32);
-    context.lineTo(14, -27);
+    context.moveTo(11, -30);
+    context.lineTo(13, -36);
+    context.lineTo(15, -30);
     context.closePath();
     context.fill();
     context.beginPath();
-    context.moveTo(16, -27);
-    context.lineTo(18, -32);
-    context.lineTo(20, -27);
+    context.moveTo(17, -30);
+    context.lineTo(19, -36);
+    context.lineTo(21, -30);
     context.closePath();
     context.fill();
     context.fillStyle = furDark;
     context.beginPath();
-    context.moveTo(19, -22);
-    context.lineTo(25, -20);
-    context.lineTo(19, -17);
+    context.moveTo(20, -25);
+    context.lineTo(29, -22);
+    context.lineTo(20, -19);
     context.closePath();
     context.fill();
-    // Eyes: glow at night / dusk, or while staring. Alpha eyes are red.
+    // Eyes: 3 px with a wide glow halo at night; Alpha eyes burn red.
     const eyesGlow = dark > 0.35 || wstate === 'stare';
     context.fillStyle = alpha ? '#ff4d3d' : eyesGlow ? '#ffb347' : '#14141e';
-    context.fillRect(15, -24, 2, 2);
-    context.fillRect(18, -24, 2, 2);
+    context.fillRect(17, -27, 3, 3);
+    context.fillRect(21, -27, 3, 3);
     if (eyesGlow) {
-      context.fillStyle = alpha ? 'rgba(255, 77, 61, 0.35)' : 'rgba(255, 179, 71, 0.3)';
-      context.fillRect(13, -26, 8, 6);
+      context.fillStyle = alpha ? 'rgba(255, 77, 61, 0.45)' : 'rgba(255, 179, 71, 0.4)';
+      context.fillRect(14, -30, 12, 8);
     }
     if (alpha) {
       context.strokeStyle = '#c8b8d0';
-      context.lineWidth = 1;
+      context.lineWidth = 2;
       context.beginPath();
-      context.moveTo(8, -26);
-      context.lineTo(14, -18);
+      context.moveTo(10, -29);
+      context.lineTo(16, -21);
       context.stroke();
       context.beginPath();
-      context.moveTo(6, -16);
-      context.lineTo(12, -22);
+      context.moveTo(8, -19);
+      context.lineTo(14, -25);
       context.stroke();
     }
     if (tamed) {
@@ -1182,7 +1220,7 @@ export function createRenderer(canvas) {
     }
     context.restore();
     if (alpha) {
-      textOutlined('α', sx, sy - 54 * scale, 17, '#e8b4ff', 'center', true);
+      textOutlined('α', sx, sy - 42 * scale, 17, '#e8b4ff', 'center', true);
     }
     if (flash > 0) {
       context.globalAlpha = flash * 0.6;
@@ -1203,7 +1241,6 @@ export function createRenderer(canvas) {
     }
   }
 
-  // -- Ambient particles (render-side: smoke, embers, leaves, dust) ------------
   function spawnAmbient(state, island, dt) {
     ambientTimer -= dt;
     if (ambientTimer > 0) return;
@@ -1217,7 +1254,6 @@ export function createRenderer(canvas) {
     const px = num(player.x, island.cx);
     const py = num(player.y, island.cy);
     const roll = hash2(Math.floor(clock * 8), Math.floor(clock * 3), num(state.seed, 1));
-    // Prefer smoke/embers from a lit fire near the view, else leaves/dust.
     let fire = null;
     for (const s of arr(state.structures)) {
       if (s && s.lit !== false && (s.kind === 'campfire' || s.kind === 'signal')) {
@@ -1306,7 +1342,6 @@ export function createRenderer(canvas) {
     context.globalAlpha = 1;
   }
 
-  // -- World pass ---------------------------------------------------------------
   function drawWorld(state) {
     if (!state || typeof state !== 'object') state = EMPTY_OBJ;
     const island = islandOf(state);
@@ -1314,12 +1349,11 @@ export function createRenderer(canvas) {
     const dark = darknessOf(state);
     const player = state && typeof state.player === 'object' && state.player !== null ? state.player : EMPTY_OBJ;
     updateCamera(player);
-    // Keeper hit flash: invulnT jumps to 0.6 on a survived hit.
+    zoom = clamp(num(state.shotZoom, 1), 0.4, 1);
     const invulnNow = Math.max(num(player.invulnT, 0), num(player.invulnerable, 0));
     if (invulnNow > lastInvuln + 0.05 && invulnNow > 0.4) keeperFlash = 1;
     lastInvuln = invulnNow;
     keeperFlash = Math.max(0, keeperFlash - 0.06);
-    // Screen shake from shakeT (seconds left) or a raw px magnitude.
     const shakeT = num(state.shakeT, 0);
     const shakeMag = state.shake !== undefined ? num(state.shake, 0) : clamp01(shakeT / 0.35) * 7;
     const shX = shakeMag > 0 ? (hash2(Math.floor(clock * 47), 1, 7) - 0.5) * shakeMag * 2 : 0;
@@ -1329,7 +1363,6 @@ export function createRenderer(canvas) {
     context.translate(shX, shY);
     drawGround(state, island, seed, dark);
 
-    // Depth-sorted draw list: key is x + y on the ground plane.
     drawList.length = 0;
     for (const n of arr(state.nodes)) {
       if (n) drawList.push({ k: n.x + n.y, kind: 'node', ref: n });
@@ -1363,15 +1396,21 @@ export function createRenderer(canvas) {
           ? num(ref.variant, 0)
           : Math.floor(hash2(Math.round(ref.x), Math.round(ref.y), seed) * 3);
         if (ref.alive === false) {
-          // Cleared node: a stump / rubble while it regrows.
           if (ref.kind === 'tree') {
-            groundShadow(s.x, s.y, 8);
+            // Cleared tree: a low stump — wide top ring, pale heart, root flares.
+            groundShadow(s.x, s.y, 10);
             context.fillStyle = '#3a2412';
-            context.fillRect(s.x - 4, s.y - 7, 8, 7);
+            context.fillRect(s.x - 9, s.y - 6, 18, 6);
+            context.fillRect(s.x - 12, s.y - 1, 4, 2);
+            context.fillRect(s.x + 8, s.y - 1, 4, 2);
             context.fillStyle = '#7a5230';
-            context.fillRect(s.x - 4, s.y - 7, 8, 2);
+            context.beginPath();
+            context.ellipse(s.x, s.y - 6, 9, 3, 0, 0, Math.PI * 2);
+            context.fill();
             context.fillStyle = '#c8a24a';
-            context.fillRect(s.x - 3, s.y - 7, 6, 2);
+            context.beginPath();
+            context.ellipse(s.x, s.y - 6, 6, 2, 0, 0, Math.PI * 2);
+            context.fill();
           } else if (ref.kind === 'rock') {
             groundShadow(s.x, s.y, 7);
             context.fillStyle = '#6e7686';
@@ -1397,16 +1436,14 @@ export function createRenderer(canvas) {
         else if (ref.kind === 'bench') drawBench(s.x, s.y);
         else if (ref.kind === 'trap') drawTrap(s.x, s.y, ref.sprung === true);
       } else if (entry.kind === 'wolf') {
-        // Face the keeper while hunting / staring, the wander target otherwise.
-        let facing = 0;
+            let facing = 0;
         const mode = ref.mode || ref.state || 'wander';
         if (mode === 'chase' || mode === 'stare' || mode === 'tamed') {
           facing = Math.atan2(num(player.y, island.cy) - ref.y, num(player.x, island.cx) - ref.x);
         } else {
           facing = Math.atan2(num(ref.wanderY, ref.y + 1) - ref.y, num(ref.wanderX, ref.x + 1) - ref.x);
         }
-        // Hit flash when the wolf's hp just dropped (renderer-tracked).
-        const prev = wolfFlash.get(ref.id);
+            const prev = wolfFlash.get(ref.id);
         const hp = num(ref.hp, -1);
         let flash = 0;
         if (prev !== undefined) {
@@ -1427,14 +1464,12 @@ export function createRenderer(canvas) {
       }
     }
 
-    // Ambient particles (smoke / embers / leaves / dust), spawned + drawn here.
     spawnAmbient(state, island, 1 / 60);
     updateAmbient(1 / 60);
     for (const p of ambient) {
       if (p.active) drawAmbientParticle(p);
     }
 
-    // Floating +score / event text (world t counts DOWN from 1).
     for (const f of arr(state.floaters)) {
       if (!f) continue;
       let life;
@@ -1451,11 +1486,8 @@ export function createRenderer(canvas) {
     }
     context.restore();
 
-    // Darkness + light pools.
     if (dark > 0.02) drawLighting(state, island, dark, ember);
-    // Warm additive glow around fires and the keeper's lantern.
     drawFireGlow(state, dark, ember);
-    // Drifting fog banks: slow, pale, barely there — night, dusk and dawn.
     if (dark > 0.3 || (state && state.phase === 'dawn')) {
       context.globalAlpha = 0.05;
       context.fillStyle = dark > 0.5 ? '#a8b8d8' : '#f2e3c8';
@@ -1468,15 +1500,12 @@ export function createRenderer(canvas) {
       }
       context.globalAlpha = 1;
     }
-    // Night sky: stars, moon, fireflies — above the dark so they shine.
     if (dark > 0.25) drawSky(state, island, dark);
-    // Sanity fray + bite flash live above the light.
     if (state && (state.sanityFray === true || state.whisper === true)) drawFray();
     if (keeperFlash > 0) {
       context.fillStyle = `rgba(229, 83, 75, ${keeperFlash * 0.2})`;
       context.fillRect(0, 0, VIEW.width, VIEW.height);
     }
-    // Sky tint: warm dusk/dawn gradient from above, cool moonlight at night.
     const phase = state && typeof state.phase === 'string' ? state.phase : null;
     if (phase === 'dusk' || phase === 'dawn' || dark > 0.5) {
       const frac = num(state.timeOfDay, 0) > 1
@@ -1489,7 +1518,6 @@ export function createRenderer(canvas) {
       context.fillStyle = sg;
       context.fillRect(0, 0, VIEW.width, VIEW.height);
     }
-    // Off-screen memory-stone pointer ("stone 850m").
     drawStonePointer(state, island);
   }
 
@@ -1528,22 +1556,20 @@ export function createRenderer(canvas) {
 
   function drawSky(state, island, dark) {
     const seed = num(state.seed, 1);
-    // Stars: fixed screen-space field, hidden where the island is.
-    for (let i = 0; i < 70; i += 1) {
+    for (let i = 0; i < 130; i += 1) {
       const sx = hash2(i, 11, seed) * VIEW.width;
       const sy = hash2(i, 23, seed) * VIEW.height;
-      const tw = 0.4 + 0.6 * Math.abs(Math.sin(clock * 1.7 + i * 1.3));
-      const w = isoUnproject(sx - VIEW.width / 2 + cam.x, sy - 400 + cam.y);
+      const tw = 0.55 + 0.45 * Math.abs(Math.sin(clock * 1.7 + i * 1.3));
+      const w = isoUnproject((sx - VIEW.width / 2) / zoom + cam.x, (sy - 400) / zoom + cam.y);
       const dx = w.x - island.cx;
       const dy = w.y - island.cy;
       if (dx * dx + dy * dy < island.radius * island.radius) continue;
       context.globalAlpha = tw * dark * 0.9;
       context.fillStyle = '#eef1f5';
-      const sz = hash2(i, 31, seed) > 0.85 ? 3 : 2;
+      const sz = hash2(i, 31, seed) > 0.7 ? 3 : 2;
       context.fillRect(sx, sy, sz, sz);
     }
     context.globalAlpha = 1;
-    // The moon: a glowing disc in the sky at night (clear of the HUD panels).
     if (dark > 0.5) {
       const mx = 920;
       const my = 60;
@@ -1567,7 +1593,6 @@ export function createRenderer(canvas) {
       context.arc(mx + 8, my + 7, 4, 0, Math.PI * 2);
       context.fill();
     }
-    // Fireflies drift over the Wildwood ring at night.
     for (let i = 0; i < 14; i += 1) {
       const a = hash2(i, 41, seed) * Math.PI * 2;
       const r = island.meadowR + hash2(i, 43, seed) * (island.wildwoodR - island.meadowR);
@@ -1602,7 +1627,7 @@ export function createRenderer(canvas) {
     const player = state.player || EMPTY_OBJ;
     if (player.dead !== true && state.outcome !== 'lost') {
       const flick = 1 + Math.sin(clock * 7.3) * 0.05 + Math.sin(clock * 17.1) * 0.04;
-      const radius = num(state.lightRadius, 56 + ember * 2.1) * flick;
+      const radius = num(state.lightRadius, 56 + ember * 2.1) * 0.5 * flick;
       const strength = 0.35 + (ember / 100) * 0.65;
       holes.push({ x: player.x, y: player.y, r: radius, s: strength });
     }
@@ -1611,21 +1636,22 @@ export function createRenderer(canvas) {
       if (s.kind === 'campfire' || s.kind === 'signal') {
         const flick = 1 + Math.sin(clock * 8.1 + s.x * 0.2) * 0.08;
         const big = s.kind === 'signal';
-        holes.push({ x: s.x, y: s.y, r: (big ? 300 : 185) * flick, s: big ? 1 : 0.9 });
+        holes.push({ x: s.x, y: s.y, r: (big ? 300 : 200) * flick, s: big ? 1 : 0.9 });
       }
     }
     for (const h of holes) {
       const s = worldToScreen(num(h.x, island.cx), num(h.y, island.cy));
       const lx = (s.x / VIEW.width) * lw;
       const ly = (s.y / VIEW.height) * lh;
-      // World radius -> screen px (x-scale 1.0), then half-res canvas (0.5).
-      const lr = h.r * 0.5;
+      // World radius -> screen px (zoom), then half-res canvas (0.5).
+      const lr = h.r * zoom * 0.5;
       lightCtx.save();
       lightCtx.translate(lx, ly);
       lightCtx.scale(1, 0.5);
       const grad = lightCtx.createRadialGradient(0, 0, 0, 0, 0, Math.max(1, lr));
       grad.addColorStop(0, `rgba(255, 255, 255, ${h.s})`);
-      grad.addColorStop(0.55, `rgba(255, 255, 255, ${h.s * 0.55})`);
+      grad.addColorStop(0.35, `rgba(255, 255, 255, ${h.s * 0.8})`);
+      grad.addColorStop(0.7, `rgba(255, 255, 255, ${h.s * 0.35})`);
       grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
       lightCtx.fillStyle = grad;
       lightCtx.beginPath();
@@ -1644,26 +1670,27 @@ export function createRenderer(canvas) {
     const player = state.player || EMPTY_OBJ;
     if (player.dead !== true && state.outcome !== 'lost') {
       // The lantern glows warm even by day — faint at noon, strong at night.
-      const dayGlow = dark < 0.2 ? 0.05 : 0.10 + (ember / 100) * 0.10;
-      pools.push({ x: player.x, y: player.y, r: 40 + ember * 0.9, a: dayGlow });
+      const dayGlow = dark < 0.2 ? 0.06 : 0.14 + (ember / 100) * 0.12;
+      pools.push({ x: player.x, y: player.y, r: 45 + ember * 0.75, a: dayGlow });
     }
     for (const s of arr(state.structures)) {
       if (!s || s.lit === false) continue;
-      if (s.kind === 'campfire') pools.push({ x: s.x, y: s.y, r: 120, a: 0.16 });
-      if (s.kind === 'signal') pools.push({ x: s.x, y: s.y, r: 190, a: 0.2 });
+      if (s.kind === 'campfire') pools.push({ x: s.x, y: s.y, r: 150, a: 0.3 });
+      if (s.kind === 'signal') pools.push({ x: s.x, y: s.y, r: 210, a: 0.32 });
     }
     for (const p of pools) {
       const s = worldToScreen(num(p.x, 1200), num(p.y, 1200));
       const flick = 1 + Math.sin(clock * 9 + p.x) * 0.06;
+      const rr = p.r * zoom * flick;
       context.save();
       context.translate(s.x, s.y - 8);
       context.scale(1, 0.5);
-      const grad = context.createRadialGradient(0, 0, 0, 0, 0, p.r * flick);
-      grad.addColorStop(0, `rgba(255, 170, 60, ${p.a})`);
+      const grad = context.createRadialGradient(0, 0, 0, 0, 0, rr);
+      grad.addColorStop(0, `rgba(255, 180, 90, ${p.a})`);
       grad.addColorStop(1, 'rgba(255, 120, 30, 0)');
       context.fillStyle = grad;
       context.beginPath();
-      context.arc(0, 0, p.r * flick, 0, Math.PI * 2);
+      context.arc(0, 0, rr, 0, Math.PI * 2);
       context.fill();
       context.restore();
     }
@@ -1671,7 +1698,6 @@ export function createRenderer(canvas) {
   }
 
   function drawFray() {
-    // Sanity < 20: purple fray at the screen edges, slow pulse.
     const pulse = 0.5 + Math.sin(clock * 2.4) * 0.2;
     const grad = context.createRadialGradient(
       VIEW.width / 2, VIEW.height / 2, VIEW.height * 0.32,
@@ -1720,7 +1746,6 @@ export function createRenderer(canvas) {
     textOutlined(`stone ${Math.round(bestD)}m`, cx, cy - 12, 13, '#8ff5e0', 'center', true);
   }
 
-  // -- HUD icons (tiny pixel glyphs) ----------------------------------------------
   function drawInvIcon(kind, cx, cy) {
     if (kind === 'wood') {
       context.fillStyle = '#7a5230';
@@ -1836,7 +1861,6 @@ export function createRenderer(canvas) {
     }
   }
 
-  // -- HUD ------------------------------------------------------------------------
   const METER_DEFS = [
     { key: 'health', color: '#e5534b', dark: '#7a2823' },
     { key: 'hunger', color: '#f2a541', dark: '#7a4d12' },
@@ -1928,23 +1952,6 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawEventBar(state) {
-    const toasts = arr(state.toasts);
-    if (toasts.length === 0) return;
-    const toast = toasts[0];
-    if (!toast || !toast.text) return;
-    const t = typeof toast === 'object' ? num(toast.t, 0) : 0;
-    if (t < 2.2) return; // only fresh toasts get the centre bar
-    const kind = typeof toast === 'object' ? toast.kind || 'info' : 'info';
-    const color = kind === 'event' ? '#8ff5e0' : kind === 'warn' ? '#ffb0a0' : kind === 'goal' ? '#f2c94c' : '#c8d0dc';
-    const msg = String(toast.text);
-    const w = Math.min(640, 40 + msg.length * 8.4);
-    const x = (VIEW.width - w) / 2;
-    const y = state && state.deepWarning === true ? 114 : 76;
-    panel(x, y, w, 30, 'rgba(16, 20, 32, 0.94)');
-    text(msg, VIEW.width / 2, y + 20, 14, color, 'center');
-  }
-
   function drawInventoryPanel(state) {
     const inv = invOf(state);
     const tools = state && typeof state.tools === 'object' && state.tools !== null ? state.tools : EMPTY_OBJ;
@@ -1997,19 +2004,22 @@ export function createRenderer(canvas) {
   function drawHintBar(state) {
     let line;
     if (nearStructure(state, 'bench', 140)) {
-      line = 'At the bench:  [5] Hatchet 4 wood · 2 stone  ·  [6] Cloak 6 fibre · 2 stone · 1 pelt  ·  [7] Torch 3 wood · 2 stone · 1 pelt';
+      line = `At the bench:  [5] Hatchet ${costStr(COSTS.hatchet)}  ·  [6] Cloak ${costStr(COSTS.cloak)}  ·  [7] Torch ${costStr(COSTS.torch)}`;
     } else if (nearStructure(state, 'campfire', 170) || nearStructure(state, 'signal', 170)) {
       line = '[C] Cook a meal by the fire — 2 berries  →  +80 hunger, +12 health, +12 sanity';
     } else {
       line = 'WASD move · Shift sprint · Click chop / fight · E eat · Q feed Ember · F befriend · P pause';
     }
+    const prompt = promptOf(state);
+    if (prompt) line += '  ·  ' + prompt;
     context.font = font(13, false);
-    const w = Math.min(1020, 30 + context.measureText(line).width);
+    const w = Math.min(1240, 30 + context.measureText(line).width);
     panel(14, 618, w, 32, 'rgba(16, 20, 32, 0.9)');
     text(line, 26, 639, 13, '#c8d0dc', 'left');
   }
 
-  function drawPrompt(state) {
+  /** The contextual nudge (wolf / Ember / signal), as hint-bar text. */
+  function promptOf(state) {
     const inv = invOf(state);
     const player = state.player || EMPTY_OBJ;
     const px = num(player.x, 0);
@@ -2021,29 +2031,11 @@ export function createRenderer(canvas) {
     const ember = meterOf(state, 'ember', 80);
     const starter = questOf(state);
     const starterDone = starter.length > 0 && starter.every((q) => q && q.done);
-    let msg = null;
-    let color = '#f2c94c';
-    if (wolfNear && inv.berries >= 2) {
-      msg = 'Wolf close — [F] Befriend it (2 berries)';
-    } else if (ember < 40 && inv.wood > 0) {
-      msg = 'Feed the Ember (Q)';
-    } else if (starterDone && state.signalUnlocked === true && state.signalBuilt !== true) {
-      msg = 'Tutorial complete — light the signal and go home!';
-    } else if (starterDone && state.signalBuilt === true && state.finalWave !== true) {
-      msg = 'Signal lit — hold the light until dawn!';
-    }
-    if (!msg) return;
-    const w = 40 + msg.length * 8.6;
-    const x = (VIEW.width - w) / 2;
-    const y = 574;
-    context.fillStyle = '#0c0f18';
-    context.fillRect(x + 3, y + 3, w, 30);
-    context.fillStyle = 'rgba(22, 27, 42, 0.94)';
-    context.fillRect(x, y, w, 30);
-    context.strokeStyle = color;
-    context.lineWidth = 2;
-    context.strokeRect(x + 1, y + 1, w - 2, 28);
-    text(msg, VIEW.width / 2, y + 20, 14, color, 'center', true);
+    if (wolfNear && inv.berries >= 2) return 'Wolf close — [F] Befriend it (2 berries)';
+    if (ember < 40 && inv.wood > 0) return 'Feed the Ember (Q)';
+    if (starterDone && state.signalUnlocked === true && state.signalBuilt !== true) return 'Tutorial complete — light the signal and go home!';
+    if (starterDone && state.signalBuilt === true && state.finalWave !== true) return 'Signal lit — hold the light until dawn!';
+    return '';
   }
 
   function drawHotbar(state) {
@@ -2051,12 +2043,12 @@ export function createRenderer(canvas) {
     const stonesRead = num(state.stonesRead, 0);
     const traps = arr(state.structures).filter((s) => s && s.kind === 'trap').length;
     const buttons = [
-      { key: '[1]', name: 'Campfire', cost: '5 wood · 3 stone', can: inv.wood >= 5 && inv.stone >= 3, count: '' },
-      { key: '[2]', name: 'Shelter', cost: '8 wood · 4 fibre', can: inv.wood >= 8 && inv.fibre >= 4, count: '' },
-      { key: '[3]', name: 'Bench', cost: '6 wood · 4 stone', can: inv.wood >= 6 && inv.stone >= 4, count: '' },
-      { key: '[4]', name: 'Signal', cost: '10 wood · 5 stone', can: inv.wood >= 10 && inv.stone >= 5 && stonesRead >= 3, count: ` · ${stonesRead}/3` },
+      { key: '[1]', name: 'Campfire', cost: costStr(COSTS.campfire), can: afford(COSTS.campfire, inv), count: '' },
+      { key: '[2]', name: 'Shelter', cost: costStr(COSTS.shelter), can: afford(COSTS.shelter, inv), count: '' },
+      { key: '[3]', name: 'Bench', cost: costStr(COSTS.bench), can: afford(COSTS.bench, inv), count: '' },
+      { key: '[4]', name: 'Signal', cost: costStr(COSTS.signal), can: afford(COSTS.signal, inv) && stonesRead >= 3, count: ` · ${stonesRead}/3` },
       { key: '[E]', name: 'Eat berry', cost: `${inv.berries} in pack`, can: inv.berries > 0, count: '' },
-      { key: '[8]', name: 'Spike trap', cost: '3 wood · 2 stone', can: inv.wood >= 3 && inv.stone >= 2 && traps < 3, count: ` · ${traps}/3` },
+      { key: '[8]', name: 'Spike trap', cost: costStr(COSTS.trap), can: afford(COSTS.trap, inv) && traps < 3, count: ` · ${traps}/3` },
     ];
     const bw = 148;
     const bh = 46;
@@ -2082,10 +2074,10 @@ export function createRenderer(canvas) {
     if (!uiOf(state).minimap) return;
     const island = islandOf(state);
     const seed = num(state.seed, 1);
-    const cx = 1196;
-    const cy = 618;
-    const hw = 82;
-    const hh = 44;
+    const cx = 1159;
+    const cy = 605;
+    const hw = 107;
+    const hh = 57;
     const s = hw / island.radius;
     if (seed !== exploredSeed) {
       exploredMine.clear();
@@ -2108,7 +2100,7 @@ export function createRenderer(canvas) {
       x: cx + ((wx - wy) / 2 - (island.cx - island.cy) / 2) * s,
       y: cy + ((wx + wy) / 4 - (island.cx + island.cy) / 4) * s,
     });
-    text('Map [M] — ▲ you • wolf', cx + hw, cy - hh - 8, 11, '#8b93a3', 'right', true);
+    text('Map [M] ▲you ●wolf', cx + hw, cy - hh - 8, 11, '#d5dce6', 'right', true);
     context.fillStyle = '#0c0f18';
     diamondPath(cx, cy, hw + 5, hh + 5);
     context.fill();
@@ -2117,7 +2109,6 @@ export function createRenderer(canvas) {
     context.clip();
     context.fillStyle = '#0d1f33';
     context.fillRect(cx - hw, cy - hh, hw * 2, hh * 2);
-    // Fog of war: coarse explored cells; unexplored stays dark.
     const cols = Math.ceil((island.radius * 2) / cell);
     const rows = cols;
     for (let gy = 0; gy < rows; gy += 1) {
@@ -2144,8 +2135,15 @@ export function createRenderer(canvas) {
         context.fill();
       }
     }
+    // Night dims the whole map (markers drawn after stay bright).
+    const dark = darknessOf(state);
+    if (dark > 0.02) {
+      context.fillStyle = `rgba(7, 8, 26, ${dark * 0.6})`;
+      diamondPath(cx, cy, hw, hh);
+      context.fill();
+    }
     context.strokeStyle = 'rgba(238, 241, 245, 0.28)';
-    context.lineWidth = 1;
+    context.lineWidth = 2;
     const c = toMap(island.cx, island.cy);
     context.beginPath();
     context.ellipse(c.x, c.y, island.meadowR * s, (island.meadowR * s) / 2, 0, 0, Math.PI * 2);
@@ -2156,8 +2154,11 @@ export function createRenderer(canvas) {
     const pulse = 0.6 + Math.sin(clock * 4) * 0.4;
     const markStone = (x, y, read) => {
       const p = toMap(x, y);
+      context.fillStyle = '#0c0f18';
+      diamondPath(p.x, p.y, 6, 4);
+      context.fill();
       context.fillStyle = read === true ? '#8ff5e0' : '#5ec8b8';
-      diamondPath(p.x, p.y, 3, 2);
+      diamondPath(p.x, p.y, 4, 3);
       context.fill();
     };
     for (const st of arr(state.stones)) {
@@ -2173,12 +2174,12 @@ export function createRenderer(canvas) {
         context.globalAlpha = pulse;
         context.fillStyle = st2.kind === 'signal' ? '#f2c94c' : '#e8862e';
         context.beginPath();
-        context.arc(p.x, p.y, st2.kind === 'signal' ? 4 : 3, 0, Math.PI * 2);
+        context.arc(p.x, p.y, st2.kind === 'signal' ? 5 : 4, 0, Math.PI * 2);
         context.fill();
         context.globalAlpha = 1;
       } else if (st2.kind === 'bench') {
         context.fillStyle = '#a8763e';
-        context.fillRect(p.x - 2, p.y - 2, 4, 4);
+        context.fillRect(p.x - 3, p.y - 3, 6, 6);
       }
     }
     if (darknessOf(state) > 0.5) {
@@ -2186,7 +2187,7 @@ export function createRenderer(canvas) {
         if (!w) continue;
         const p = toMap(num(w.x, 0), num(w.y, 0));
         context.fillStyle = w.kind === 'alpha' ? '#ff4d3d' : '#e5534b';
-        context.fillRect(p.x - 1, p.y - 1, 3, 3);
+        context.fillRect(p.x - 2, p.y - 2, 4, 4);
       }
     }
     const pp = toMap(px, py);
@@ -2212,9 +2213,14 @@ export function createRenderer(canvas) {
   }
 
   function drawBanner(state) {
-    const b = state && typeof state.banner === 'object' && state.banner !== null ? state.banner : null;
+    // One centre bar at a time: the wave banner wins, else a fresh toast.
+    let b = state && typeof state.banner === 'object' && state.banner !== null ? state.banner : null;
+    if ((!b || !b.text) && arr(state.toasts).length > 0) {
+      const toast = arr(state.toasts)[0];
+      if (toast && toast.text && num(toast.t, 0) >= 2.2) b = { text: toast.text };
+    }
     if (!b || !b.text) return;
-    const t = num(b.t, 0);
+    const t = num(b.t, 1);
     if (t <= 0) return;
     const a = clamp01(t / 0.6);
     const msg = String(b.text);
@@ -2259,23 +2265,15 @@ export function createRenderer(canvas) {
     }
   }
 
-  // -- Screens ------------------------------------------------------------------
   function drawPixelFlame(cx, cy, size, flick) {
-    const layers = [
-      { h: 1.0, w: 0.42, color: '#e8862e' },
-      { h: 0.72, w: 0.30, color: '#f2c94c' },
-      { h: 0.45, w: 0.18, color: '#fdf3c8' },
-    ];
-    for (const layer of layers) {
-      context.fillStyle = layer.color;
-      const h = size * layer.h * (1 + flick * 0.12);
-      const w = size * layer.w;
-      context.beginPath();
-      context.moveTo(cx, cy);
-      context.bezierCurveTo(cx - w, cy - h * 0.35, cx - w * 0.7, cy - h * 0.75, cx + flick * size * 0.06, cy - h);
-      context.bezierCurveTo(cx + w * 0.7, cy - h * 0.75, cx + w, cy - h * 0.35, cx, cy);
-      context.closePath();
-      context.fill();
+    // Stepped pixel rectangles: wide ember base, narrowing to a wobbling tip.
+    const rows = [0.44, 0.42, 0.36, 0.28, 0.18, 0.08];
+    const rh = size / 6;
+    for (let i = 0; i < 6; i += 1) {
+      const w = size * rows[i] * (1 + flick * 0.04);
+      const xoff = i > 3 ? flick * size * 0.05 : 0;
+      context.fillStyle = i < 2 ? '#e8862e' : i < 4 ? '#f2c94c' : '#fdf3c8';
+      context.fillRect(cx - w + xoff, cy - (i + 1) * rh, w * 2, rh + 1);
     }
     context.fillStyle = '#ffb347';
     context.fillRect(cx - 12, cy - size - 6 + Math.sin(clock * 5) * 2, 2, 2);
@@ -2290,7 +2288,6 @@ export function createRenderer(canvas) {
     tg.addColorStop(1, 'rgba(24, 14, 8, 0.55)');
     context.fillStyle = tg;
     context.fillRect(0, 0, VIEW.width, VIEW.height);
-    // Soft dark band behind the title so it reads over the living world.
     const tb = context.createLinearGradient(0, 190, 0, 310);
     tb.addColorStop(0, 'rgba(8, 10, 20, 0)');
     tb.addColorStop(0.5, 'rgba(8, 10, 20, 0.38)');
@@ -2298,14 +2295,12 @@ export function createRenderer(canvas) {
     context.fillStyle = tb;
     context.fillRect(0, 190, VIEW.width, 120);
     const flick = Math.sin(clock * 8) * 0.5 + Math.sin(clock * 19) * 0.5;
-    // Ember halo behind the flame.
     const hg = context.createRadialGradient(640, 150, 0, 640, 150, 150);
     hg.addColorStop(0, 'rgba(242, 160, 60, 0.28)');
     hg.addColorStop(1, 'rgba(242, 160, 60, 0)');
     context.fillStyle = hg;
     context.fillRect(490, 0, 300, 300);
     drawPixelFlame(VIEW.width / 2, 190, 64, flick);
-    // Gold-gradient title with hard shadow + double underline.
     const gg = context.createLinearGradient(0, 216, 0, 272);
     gg.addColorStop(0, '#fdf3c8');
     gg.addColorStop(0.6, '#f2c94c');
@@ -2408,7 +2403,6 @@ export function createRenderer(canvas) {
   }
 
   function drawWin(state, best) {
-    // Dawn sky over the sea, rescue ship turning toward the island.
     const grad = context.createLinearGradient(0, 0, 0, VIEW.height);
     grad.addColorStop(0, '#f2a541');
     grad.addColorStop(0.45, '#e88b6a');
@@ -2425,7 +2419,6 @@ export function createRenderer(canvas) {
     context.beginPath();
     context.arc(1105, 108, 78, 0, Math.PI * 2);
     context.fill();
-    // Gulls wheeling by the risen sun.
     context.strokeStyle = 'rgba(27, 58, 92, 0.8)';
     context.lineWidth = 2;
     for (const [gx, gy, gs] of [[980, 70, 7], [1030, 150, 5], [900, 120, 6]]) {
@@ -2443,7 +2436,6 @@ export function createRenderer(canvas) {
       const wx = ((i * 211 + clock * 20) % 1280) - 100;
       context.fillRect(wx, wy, 90, 3);
     }
-    // Sun-path: gold shimmer on the sea under the risen sun.
     context.fillStyle = 'rgba(253, 210, 110, 0.28)';
     for (let i = 0; i < 6; i += 1) {
       const wy = 440 + i * 42;
@@ -2555,7 +2547,6 @@ export function createRenderer(canvas) {
     if (blink) textOutlined('PRESS SPACE TO PLAY AGAIN', VIEW.width / 2, 660, 18, '#f2c94c', 'center', true);
   }
 
-  // -- Main entry ---------------------------------------------------------------
   /** Paint one frame: the world, then the HUD or a panel for the screen. */
   function draw(state, screen, best) {
     if (!state || typeof state !== 'object') state = EMPTY_OBJ;
@@ -2582,10 +2573,8 @@ export function createRenderer(canvas) {
       drawVitals(state, num(best, 0));
       drawGoalsAndQuest(state);
       drawDayPanel(state);
-      drawEventBar(state);
       drawInventoryPanel(state);
       drawHintBar(state);
-      drawPrompt(state);
       drawHotbar(state);
       drawMinimap(state);
       drawBanner(state);

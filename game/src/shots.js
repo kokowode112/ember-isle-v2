@@ -1,13 +1,9 @@
 // Ember Isle v2 — screenshot staging for ?shot=start|day|night|end&seed=1.
 // Jumps a fresh world into a staged state (deterministic for a fixed seed)
-// and returns the screen to draw over it. Staging uses the world's own
-// staging helpers when they exist (stageSetTime / stageGive / stagePlace /
-// stageSpawnWave) and direct state mutation otherwise; it never calls
-// world.step, so a staged frame is exactly the state a real game would show.
-// If the world has no state yet, a fallback island is built from the seed.
-//
-//   start — dawn, keeper by a tree / rock / bush / memory stone, HUD and
-//           starter quest visible. (Cover.)
+// via the world's staging helpers (stageSetTime/Give/Place/SpawnWave) or
+// direct mutation; never calls world.step. Shots stage at the eastern
+// shore (Wildwood edge, zoom 0.7) so sea, foam and stars are in frame.
+//   start — dawn cover: campfire + bench built, stocked pack, wolf, stone.
 //   day   — midday, campfire + bench built, stocked inventory, mid-chop.
 //   night — night, Ember light pool, wolves at the treeline, Grey Alpha,
 //           campfire ring, a tamed wolf at the keeper's side.
@@ -40,7 +36,6 @@ const STONE_TEXTS = [
   'If you read this, you are the keeper now. Keep the Ember alive, and it will keep you.',
 ];
 
-/** Tiny seeded RNG (mulberry32), local so shots never depend on random.js. */
 function mulberry32(seed) {
   let a = seed | 0;
   return function random() {
@@ -51,7 +46,6 @@ function mulberry32(seed) {
   };
 }
 
-/** A world-shaped state, used only when the world has no state of its own. */
 function fallbackState(seed) {
   const rng = mulberry32(seed);
   const nodes = [
@@ -198,8 +192,7 @@ function placeStructure(world, state, kind, x, y) {
       world.stagePlace(kind, x, y);
       return;
     } catch {
-      // Fall through to direct placement.
-    }
+        }
   }
   state.structures.push({ kind, x, y, lit: kind === 'campfire' || kind === 'signal' });
   if (kind === 'signal') {
@@ -214,8 +207,7 @@ function give(world, state, patch) {
       world.stageGive(patch);
       return;
     } catch {
-      // Fall through to direct mutation.
-    }
+        }
   }
   for (const key of Object.keys(patch)) {
     if (key in state.inventory) state.inventory[key] += patch[key];
@@ -228,8 +220,7 @@ function setTime(world, state, seconds) {
       world.stageSetTime(seconds);
       return;
     } catch {
-      // Fall through to direct mutation.
-    }
+        }
   }
   state.timeOfDay = Math.max(0, Math.min(seconds, DAY_LENGTH - 0.01));
   state.phase = state.timeOfDay < 100 ? 'day' : state.timeOfDay < 115 ? 'dusk' : state.timeOfDay < 165 ? 'night' : 'dawn';
@@ -248,7 +239,6 @@ function setMeters(state, meters) {
   Object.assign(state.meters, meters);
 }
 
-/** Fog of war for the staged shot: cells around the keeper are explored. */
 function stageExplored(state) {
   const cell = 120;
   const originX = ISLAND.cx - ISLAND.radius;
@@ -267,18 +257,13 @@ function stageExplored(state) {
   state.mapCell = cell;
 }
 
-/**
- * Set `world` to the named scene (start, day, night or end; any other name
- * is start) and return the screen to draw over it and the best score to show.
- */
 export function stageShot(name, world) {
   const seed = 1;
   if (world && typeof world.reset === 'function') {
     try {
       world.reset();
     } catch {
-      // A world whose reset needs more than a fresh call still stages below.
-    }
+        }
   }
   let state = world ? world.state : null;
   if (!state || typeof state !== 'object') {
@@ -286,7 +271,6 @@ export function stageShot(name, world) {
     if (world) world.state = state;
   }
   ensureArrays(state);
-  // No island at all (a minimal world): grow the fallback one.
   if (state.nodes.length === 0 && state.stones.length === 0) {
     const grown = fallbackState(seed);
     state.nodes = grown.nodes;
@@ -297,9 +281,11 @@ export function stageShot(name, world) {
   state.seed = seed;
   state.ui.minimap = true;
   state.ui.muted = false;
-  // Deterministic wake spot: the island centre, next to the first tree.
-  state.player.x = ISLAND.cx;
+  // Staged wake spot: Wildwood edge by the eastern shore, zoomed out, so
+  // the sea, foam and stars are in frame — the island centre shows none.
+  state.player.x = ISLAND.cx + 800;
   state.player.y = ISLAND.cy;
+  state.shotZoom = 0.7;
   state.player.facing = 1;
   state.player.moving = false;
   state.player.sprinting = false;
@@ -312,6 +298,9 @@ export function stageShot(name, world) {
   else if (name === 'night') scene = stageNight(world, state);
   else if (name === 'end') scene = stageEnd(world, state);
   else scene = stageStart(world, state);
+  // Zone label follows the staged spot (scenes may move the keeper).
+  const pr = Math.hypot(state.player.x - ISLAND.cx, state.player.y - ISLAND.cy);
+  state.zone = pr < ISLAND.meadowR ? 'meadow' : pr < ISLAND.wildwoodR ? 'wildwood' : 'deep';
   stageExplored(state);
   return scene;
 }
@@ -322,8 +311,10 @@ function stageStart(world, state) {
   state.elapsed = 8;
   state.day = 1;
   setMeters(state, { health: 100, hunger: 85, stamina: 100, sanity: 90, ember: 80 });
-  Object.assign(state.inventory, { wood: 0, stone: 0, berries: 0, fibre: 0, pelt: 0 });
-  state.score = 0;
+  Object.assign(state.inventory, { wood: 10, stone: 6, berries: 4, fibre: 3, pelt: 0 });
+  state.score = 60;
+  const px = state.player.x;
+  const py = state.player.y;
   state.wolves = [];
   state.structures = [];
   state.particles = [];
@@ -333,10 +324,28 @@ function stageStart(world, state) {
   state.outcome = null;
   state.outcomeReason = '';
   state.newBest = false;
+  // The cover at its most complete: campfire + bench built, stocked pack,
+  // a wolf at the treeline and a memory stone in frame.
+  if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
+  if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
+  state.wolves = [{
+    id: 1, kind: 'wolf', x: px + 260, y: py - 180, hp: 60, maxHp: 60, mode: 'stare',
+    stareT: 8, wave: false, tamed: false, biteT: 0, attackT: 0, fleeT: 0, aggro: true,
+    wanderX: px + 260, wanderY: py - 180, wanderT: 0,
+  }];
+  if (state.stones[0]) {
+    state.stones[0].x = px - 220;
+    state.stones[0].y = py + 140;
+  }
   state.toasts = [{ text: 'Click a tree to gather wood', kind: 'info', t: 6 }];
   for (const g of state.goals) g.done = false;
   for (const q of state.starter) q.done = false;
-  return { screen: SCREEN_PLAY, best: 0 };
+  markGoal(state, 'wood5');
+  markGoal(state, 'campfire');
+  markGoal(state, 'bench');
+  markStarter(state, 'wood3');
+  markStarter(state, 'campfire');
+  return { screen: SCREEN_PLAY, best: 60 };
 }
 
 function stageDay(world, state) {
@@ -351,12 +360,27 @@ function stageDay(world, state) {
   const px = state.player.x;
   const py = state.player.y;
   if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 150, py + 40);
-  if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px + 90, py - 90);
-  // A few trees already gathered, to show progress.
+  if (!hasStructure(state, 'bench', px, py, 400)) placeStructure(world, state, 'bench', px, py + 130);
+  // Mid-chop at a shore-side tree: the nearest tree may sit inland, so pull
+  // it to the keeper instead of dragging the keeper off the shore.
+  const tree = nearestNode(state, 'tree');
+  if (tree) {
+    if (Math.hypot(tree.x - ISLAND.cx, tree.y - ISLAND.cy) < 650) {
+      tree.x = px + 90;
+      tree.y = py - 60;
+    }
+    state.player.x = tree.x - 80;
+    state.player.y = tree.y + 55;
+    state.player.facing = tree.x > state.player.x ? 1 : -1;
+    state.player.attackT = 0.2;
+    state.player.gatherT = 0.2;
+    state.player.chopAnim = 0.5; // the renderer reads chopAnim first, not attackT
+  }
+  // A few other trees already gathered, to show progress.
   let cleared = 0;
   for (const n of state.nodes) {
     if (cleared >= 3) break;
-    if (n && n.kind === 'tree' && n.alive !== false) {
+    if (n && n !== tree && n.kind === 'tree' && n.alive !== false) {
       const d = Math.hypot(n.x - px, n.y - py);
       if (d > 120 && d < 420) {
         n.alive = false;
@@ -365,18 +389,9 @@ function stageDay(world, state) {
       }
     }
   }
-  // Mid-chop at the nearest tree (attack frame).
-  const tree = nearestNode(state, 'tree');
-  if (tree) {
-    state.player.x = tree.x - 80;
-    state.player.y = tree.y + 55;
-    state.player.facing = tree.x > state.player.x ? 1 : -1;
-    state.player.attackT = 0.2;
-    state.player.gatherT = 0.2;
-  }
-  state.floaters = [{ x: px, y: py - 20, text: '+10', t: 0.8 }];
+  state.floaters = [{ x: px - 120, y: py - 60, text: '+10', t: 0.8 }];
   state.banner = { text: 'Goal complete: workbench built', t: 3.5 };
-  state.toasts = [{ text: 'Ember Hatchet: 4 wood + 2 stone at the bench', kind: 'info', t: 6 }];
+  state.toasts = [{ text: 'Ember Hatchet: 6 wood + 4 stone at the bench', kind: 'info', t: 6 }];
   state.dawnSummary = null;
   state.outcome = null;
   state.outcomeReason = '';
@@ -406,16 +421,14 @@ function stageNight(world, state) {
   state.floaters = [];
   const px = state.player.x;
   const py = state.player.y;
-  if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 130, py + 30);
+  if (!hasStructure(state, 'campfire', px, py, 400)) placeStructure(world, state, 'campfire', px + 230, py + 60);
   if (!hasStructure(state, 'bench', px, py, 500)) placeStructure(world, state, 'bench', px - 140, py - 80);
-  // The real night-2 wave: 4 wolves + the Grey Alpha, staring at the treeline.
   state.wolves = [];
   if (world && typeof world.stageSpawnWave === 'function') {
     try {
       world.stageSpawnWave(2, true);
     } catch {
-      // Fall through to a hand-placed wave below.
-    }
+        }
   }
   if (state.wolves.length === 0) {
     const wave = [
@@ -429,16 +442,18 @@ function stageNight(world, state) {
   }
   // Pull the wave in to the light pool's edge so the shot shows them staring
   // (the live spawn radius is 500–700, invisible in the dark). Screen-space
-  // ring around the keeper, converted back to world coords (iso inverse).
+  // ring around the keeper, converted back to world coords (iso inverse);
+  // ring radii are screen px, so they are unzoomed by the shot zoom.
+  const z = state.shotZoom || 1;
   const ring = [
-    { a: -2.6, r: 150 }, { a: -1.9, r: 170 }, { a: -0.6, r: 150 }, { a: 0.4, r: 185 }, { a: 1.3, r: 165 },
+    { a: -2.6, r: 150 / z }, { a: -1.9, r: 170 / z }, { a: -0.6, r: 150 / z }, { a: 0.4, r: 185 / z }, { a: 1.3, r: 165 / z },
   ];
   let wi = 0;
   for (const w of state.wolves) {
     if (!w || w.tamed) continue;
     const slot = ring[wi % ring.length];
     wi += 1;
-    const rr = w.kind === 'alpha' ? 190 : slot.r;
+    const rr = w.kind === 'alpha' ? 190 / z : slot.r;
     const sx = rr * Math.cos(slot.a);
     const sy = rr * Math.sin(slot.a);
     w.x = px + (sx + 2 * sy) / 2;
@@ -451,11 +466,10 @@ function stageNight(world, state) {
   state.banner = { text: 'Night 2 — 5 wolves', t: 4 };
   // A tamed wolf friend at the keeper's side (gold collar).
   state.wolves.push({
-    id: 900, kind: 'wolf', x: px + 46, y: py + 44, hp: 60, maxHp: 60, mode: 'tamed',
+    id: 900, kind: 'wolf', x: px + 66, y: py + 64, hp: 60, maxHp: 60, mode: 'tamed',
     stareT: 0, wave: false, tamed: true, biteT: 0, attackT: 0, fleeT: 0, aggro: false,
-    wanderX: px + 46, wanderY: py + 44, wanderT: 0,
+    wanderX: px + 66, wanderY: py + 64, wanderT: 0,
   });
-  // Two memory stones already read.
   let read = 0;
   for (const st of state.stones) {
     if (read >= 2) break;
