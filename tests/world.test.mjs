@@ -857,6 +857,29 @@ test('campfire built with no bench toasts the Bench-then-Hatchet next step; with
     'with a bench already up, the campfire must not repeat the Bench toast');
 });
 
+test('P0-3: a Warden fight holds the night wave back until the fight ends', () => {
+  const world = createWorld(77);
+  const { state } = world;
+  state.nextEventAt = 1e9;
+  state.day = 3;
+  world.stageSetTime(79); // just before dusk
+  world.spawnWolf('warden', state.player.x + 600, state.player.y, { mode: 'chase' });
+  state.wardenActive = true; // fight under way
+  stepSeconds(world, 2); // dusk enters
+  assert.equal(state.phase, 'dusk');
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 0,
+    'no wave wolves while the Warden fight runs');
+  assert.equal(state.waveDelayed, true, 'the dusk wave should be held, not lost');
+  assert.ok(!state.banner || !/Night 3/.test(state.banner.text), 'no night banner while the wave is held');
+  // Fight ends (Warden slain or fled): the held wave lands at once.
+  state.wardenActive = false;
+  stepSeconds(world, 0.5);
+  assert.equal(state.waveDelayed, false);
+  assert.equal(state.wolves.filter((w) => w.kind === 'wolf').length, 5,
+    'night 3 held wave should land 5 wolves once the fight ends');
+  assert.ok(state.banner && state.banner.text.includes('Night 3'), 'the held wave brings its banner');
+});
+
 test('clicking a distant memory stone is too far; up close it reads', () => {
   const world = createWorld(42);
   const { state } = world;

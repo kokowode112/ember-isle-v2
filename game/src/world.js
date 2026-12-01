@@ -245,6 +245,7 @@ export function createWorld(seed) {
       wardenSpawned: false, // the Hollow Warden has appeared at its fixed point
       wardenDefeated: false,
       wardenActive: false, // a Warden fight is under way (boss bar + minimap)
+      waveDelayed: false, // a night wave held back while a Warden fight runs
       compassSpot: null, // {x, y, taken} — the Memory Compass, once all 5 stones are read
       fishing: null, // {x, y, state 'waiting'|'bite', t, biteT} — a cast line, or null
       outcome: null,
@@ -855,6 +856,12 @@ export function createWorld(seed) {
   }
 
   function spawnWave() {
+    // P0-3: a Warden fight holds the night wave back — the wave lands
+    // once the fight ends (kill or flight), never on top of the boss.
+    if (state.wardenActive) {
+      state.waveDelayed = true;
+      return;
+    }
     const night = state.day;
     let count = night === 1 ? 2 : Math.min(2 + night, 5);
     const alpha = night >= 2;
@@ -2819,6 +2826,7 @@ export function createWorld(seed) {
       }
       pushToast('Dawn breaks — the surviving wolves melt back into the trees.', 'info');
       state.finalWave = false;
+      state.waveDelayed = false; // a held wave never survives into daylight
       if (state.nightsSurvived >= 1) completeStarter('night1');
       if (state.rescuePending && !state.outcome) {
         state.outcome = 'won';
@@ -2867,6 +2875,13 @@ export function createWorld(seed) {
       }
     } else {
       state.phaseT += dt;
+    }
+
+    // A night wave held back by a Warden fight lands once the fight ends.
+    if (!harmless && state.waveDelayed && !state.wardenActive
+      && (state.phase === 'dusk' || state.phase === 'night')) {
+      state.waveDelayed = false;
+      spawnWave();
     }
 
     if (player.attackT > 0) player.attackT = Math.max(0, player.attackT - dt);
