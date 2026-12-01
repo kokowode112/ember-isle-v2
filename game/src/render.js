@@ -6,7 +6,7 @@
 // wy = (2*sy - sx) / 2. One 32-unit tile draws as a 64x32 diamond; the
 // camera lerps to the keeper. shotZoom (state) pulls it out for staged
 // shots. State contract mirrors world.js (defensive reads); island centre
-// 1200,1200, edge 1150, Meadow < 520, Wildwood < 950; state.island wins.
+// 1700,1700, edge 1630, Meadow < 740, Wildwood < 1350; state.island wins.
 // ---------------------------------------------------------------------------
 import { COSTS } from './config.js';
 import { nextUndoneGoal } from './world.js';
@@ -72,11 +72,11 @@ export function isoUnproject(sx, sy) {
 function islandOf(state) {
   const isl = state && typeof state.island === 'object' && state.island !== null ? state.island : EMPTY_OBJ;
   return {
-    cx: num(isl.cx, 1200),
-    cy: num(isl.cy, 1200),
-    radius: num(isl.radius, 1150),
-    meadowR: num(isl.meadowR, 520),
-    wildwoodR: num(isl.wildwoodR, 950),
+    cx: num(isl.cx, 1700),
+    cy: num(isl.cy, 1700),
+    radius: num(isl.radius, 1630),
+    meadowR: num(isl.meadowR, 740),
+    wildwoodR: num(isl.wildwoodR, 1350),
   };
 }
 

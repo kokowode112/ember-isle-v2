@@ -132,7 +132,7 @@ export function createWorld(seed) {
       kind: 'stone', index: 0, x: ISLAND.centre + 150, y: ISLAND.centre + 30,
       text: STONE_TEXTS[0], read: false, alive: true, active: true, regrowT: 0, variant: 0,
     }];
-    const stoneRadii = [380, 560, 760, 940];
+    const stoneRadii = [540, 790, 1080, 1330];
     for (let i = 0; i < stoneRadii.length; i += 1) {
       const angle = rng() * Math.PI * 2;
       stones.push({
@@ -144,9 +144,9 @@ export function createWorld(seed) {
     }
     nodes.push(...stones);
     state.nodes = nodes;
-    state.nodes.push(...scatterNodes('tree', 18, 180, 1080));
-    state.nodes.push(...scatterNodes('rock', 16, 180, 1080));
-    state.nodes.push(...scatterNodes('bush', 8, 180, 1080));
+    state.nodes.push(...scatterNodes('tree', 36, 255, 1530));
+    state.nodes.push(...scatterNodes('rock', 32, 255, 1530));
+    state.nodes.push(...scatterNodes('bush', 16, 255, 1530));
 
     const starter = STARTER_QUEST.map((s) => ({ id: s.id, label: s.label, done: false }));
     return {
@@ -833,7 +833,7 @@ export function createWorld(seed) {
     };
   }
 
-  /** Daytime ambient boars: one spawns near the Wildwood edge (850-950 px
+  /** Daytime ambient boars: one spawns near the Wildwood edge (1200-1350 px
    *  from the centre — never near the keeper's spawn point) while the cap
    *  allows. Day 1 caps at 2. */
   function spawnBoarAmbient() {
@@ -854,7 +854,7 @@ export function createWorld(seed) {
   }
 
   /** Day-2+ Wildwood ambient monsters: lurkers and spitters spawn in the
-   *  Wildwood ring (600-900 px from the centre), never near the keeper,
+   *  Wildwood ring (850-1275 px from the centre), never near the keeper,
    *  capped at 2 each. Day 1 stays untouched, so night 1 stays winnable. */
   function spawnWildwoodAmbient(kind) {
     const M = MONSTERS[kind];
@@ -1407,7 +1407,7 @@ export function createWorld(seed) {
   }
 
   /** Day-3+ Deep Isle ambient monsters: crabs and mimics spawn in the
-   *  Deep Isle ring (960-1100 px from the centre), never near the keeper,
+   *  Deep Isle ring (1360-1560 px from the centre), never near the keeper,
    *  capped at 3 crabs and 2 mimics. Day 1-2 stay untouched, so night 2
    *  stays winnable. */
   function spawnDeepAmbient(kind) {

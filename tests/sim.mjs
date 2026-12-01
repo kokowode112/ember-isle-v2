@@ -51,7 +51,7 @@ function checkInvariants(w, label) {
   }
   const p = s.player;
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return `${label}: player pos NaN`;
-  if (dist(p.x, p.y, 1200, 1200) > 1151) return `${label}: player outside island`;
+  if (dist(p.x, p.y, 1700, 1700) > 1631) return `${label}: player outside island`;
   for (const wolf of s.wolves) {
     if (!Number.isFinite(wolf.x) || !Number.isFinite(wolf.y) || !Number.isFinite(wolf.hp)) {
       return `${label}: wolf NaN`;
@@ -519,7 +519,7 @@ function scenarioClicks() {
   console.log(`\n[S6 clicks] worldToScreen/screenToWorld round-trip max error: ${maxErr}`);
   check(maxErr < 1e-9, `S6: click round-trip is exact (err=${maxErr})`);
 
-  // Remote stone read: stand at spawn, click the far stone (index 1, ~380 away).
+  // Remote stone read: stand at spawn, click the far stone (index 1, ~540 away).
   const w = createWorld(1);
   const stone = w.state.stones[1];
   const d = dist(w.state.player.x, w.state.player.y, stone.x, stone.y);

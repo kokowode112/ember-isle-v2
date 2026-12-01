@@ -11,7 +11,7 @@
 import { SCREEN_PLAY, SCREEN_WIN } from './render.js';
 import { DAY_LENGTH, GOALS, STARTER_QUEST, STONE_TEXTS } from './config.js'; // goals/quest/stones shared with the game
 
-const ISLAND = { cx: 1200, cy: 1200, radius: 1150, meadowR: 520, wildwoodR: 950 };
+const ISLAND = { cx: 1700, cy: 1700, radius: 1630, meadowR: 740, wildwoodR: 1350 };
 
 function mulberry32(seed) {
   let a = seed | 0;
@@ -49,11 +49,11 @@ function fallbackState(seed) {
       }
     }
   };
-  scatter('tree', 26, 180, 1080);
-  scatter('rock', 16, 180, 1080);
-  scatter('bush', 14, 180, 1080);
+  scatter('tree', 52, 255, 1530);
+  scatter('rock', 32, 255, 1530);
+  scatter('bush', 28, 255, 1530);
   const stones = [{ index: 0, x: ISLAND.cx + 150, y: ISLAND.cy + 30, text: STONE_TEXTS[0], read: false }];
-  const stoneRadii = [380, 560, 760, 940];
+  const stoneRadii = [540, 790, 1080, 1330];
   for (let i = 0; i < stoneRadii.length; i += 1) {
     const angle = rng() * Math.PI * 2;
     stones.push({
@@ -266,7 +266,7 @@ export function stageShot(name, world) {
   state.ui.largeMap = false;
   // Wake spot: Wildwood edge by the eastern shore, zoomed out, so the sea,
   // foam and stars are in frame — the island centre shows none.
-  state.player.x = ISLAND.cx + 800;
+  state.player.x = ISLAND.cx + 1150;
   state.player.y = ISLAND.cy;
   state.shotZoom = 0.7;
   state.player.facing = 1;

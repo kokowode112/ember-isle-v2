@@ -1,6 +1,6 @@
 // Ember Isle v2 — every tuning number and piece of fixed content in one
 // place. The playfield is a fixed 1280x720 logical area; the island lives
-// in world ground-plane coordinates (0..2400, centre 1200,1200).
+// in world ground-plane coordinates (0..3400, centre 1700,1700).
 
 /** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
@@ -12,10 +12,10 @@ export const BEST_KEY = 'ember-isle.best';
 export const FIELD = { width: 1280, height: 720 };
 
 /** Island geometry, in ground-plane units. */
-export const ISLAND = { size: 2400, centre: 1200, edge: 1150 };
+export const ISLAND = { size: 3400, centre: 1700, edge: 1630 };
 
 /** Zone radii from the island centre: Meadow < meadow, Wildwood < wildwood, else Deep Isle. */
-export const ZONES = { meadow: 520, wildwood: 950 };
+export const ZONES = { meadow: 740, wildwood: 1350 };
 
 /** Ground tile size in world units; one tile draws as a 32x16 iso diamond. */
 export const TILE = 32;
@@ -143,8 +143,8 @@ export const MONSTERS = {
     windup: 0.8, // paw-the-ground telegraph, seconds
     stun: 1.5, // stunned after hitting a tree / rock / shore
     chargeMaxDist: 520, // a charge never runs further than this
-    spawnRingMin: 850, // Wildwood edge ring, from the island centre
-    spawnRingMax: 950,
+    spawnRingMin: 1200, // Wildwood edge ring, from the island centre
+    spawnRingMax: 1350,
     day1Cap: 2,
     cap: 3,
     meat: 2,
@@ -178,8 +178,8 @@ export const MONSTERS = {
     fireKeepAway: 200, // will not breach within this of a lit fire
     hitsToReburrow: 2, // two surfaced hits and it digs in again
     surfacedGiveUp: 300, // re-burrows once the keeper is past this range
-    spawnRingMin: 600, // Wildwood ring, from the island centre
-    spawnRingMax: 900,
+    spawnRingMin: 850, // Wildwood ring, from the island centre
+    spawnRingMax: 1275,
     cap: 2,
     root: 1,
     killScore: 12,
@@ -198,8 +198,8 @@ export const MONSTERS = {
     cloudRadius: 50,
     cloudHealth: 2, // health/s while standing in a cloud
     cloudSanity: 1, // sanity/s while standing in a cloud
-    spawnRingMin: 600,
-    spawnRingMax: 900,
+    spawnRingMin: 850,
+    spawnRingMax: 1275,
     cap: 2,
     spores: 2,
     killScore: 10,
@@ -247,8 +247,8 @@ export const MONSTERS = {
     shellAt: 0.3, // retracts into its shell at 30% HP
     shellSeconds: 3, // shelled for 3 s: invulnerable from the front, +10 HP
     shellHeal: 10,
-    spawnRingMin: 960, // Deep Isle ring, from the island centre
-    spawnRingMax: 1100,
+    spawnRingMin: 1360, // Deep Isle ring, from the island centre
+    spawnRingMax: 1560,
     cap: 3,
     shell: 2, // drops 2 shell plates
     crabmeat: 1, // drops 1 crab meat
@@ -260,8 +260,8 @@ export const MONSTERS = {
     speed: 200, // fast once revealed
     revealRange: 80, // a keeper this close sees the jaws open
     revealSeconds: 0.5, // transformation moment before it pounces
-    spawnRingMin: 960, // Deep Isle ring, from the island centre
-    spawnRingMax: 1100,
+    spawnRingMin: 1360, // Deep Isle ring, from the island centre
+    spawnRingMax: 1560,
     cap: 2, // at most 2 in the Deep Isle at a time
     shroom: 3, // drops 3 glowshrooms
     fang: 1, // drops 1 mimic fang
@@ -283,8 +283,8 @@ export const MONSTERS = {
     enrageAt: 0.3, // below 30% HP
     triggerRange: 300, // approach this close and the fight starts
     leashRange: 700, // flee past this and it walks home and sleeps again
-    spawnX: 2100, // fixed point in the deepest Deep Isle
-    spawnY: 1820,
+    spawnX: 2975, // fixed point in the deepest Deep Isle
+    spawnY: 2578,
     sweepDamage: 15, // 180° frontal arc
     sweepRange: 130, // arc reach
     sweepTelegraph: 0.8, // red-arc warning before the sweep, seconds
