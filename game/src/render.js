@@ -2,65 +2,39 @@
 // and the current screen in, pixels out. No rules live here, no network, no
 // image files. Every sprite is hand-built pixel art in code — chunky 2-3 px
 // detail, dark outlines, two-tone shading, Terraria-style: textured diamond
-// tiles with visible pixel clusters, layered canopy trees, faceted boulders,
-// glowing Ember light with flicker and falloff, violet ground shadows, warm
-// fire glow, chunky pixel HUD and title screens.
+// tiles, layered canopy trees, faceted boulders, glowing Ember light with
+// flicker and falloff, violet ground shadows, warm fire glow, chunky HUD.
 //
 // ISO PROJECTION (shared contract with input.js — these exact formulas):
-//   screenX = wx - wy,  screenY = (wx + wy) / 2, with the camera centred on
-//   the keeper at logical (640, 400). Inverse: wx = (sx + 2*sy) / 2,
+//   screenX = wx - wy,  screenY = (wx + wy) / 2, camera centred on the
+//   keeper at logical (640, 400). Inverse: wx = (sx + 2*sy) / 2,
 //   wy = (2*sy - sx) / 2 (after removing the camera offset). One 32-unit
-//   ground tile draws as a 64x32 diamond. The renderer's camera smooths
-//   toward the keeper (lerp, snap on big jumps); input.js uses a
-//   player-centred camera, so clicks are exact at rest and within ~a tile
-//   while moving.
+//   ground tile draws as a 64x32 diamond. The camera smooths toward the
+//   keeper (lerp, snap on big jumps); screenToWorld below inverts with the
+//   live camera, so clicks land exactly where the frame shows them.
 //
-// ---------------------------------------------------------------------------
-// STATE CONTRACT (mirrors the contract at the top of world.js — do not rename).
-//
-//   state.seed            run seed (tile decor, stars)
-//   state.elapsed         seconds of play time
-//   state.day             day number, 1-based
-//   state.timeOfDay       seconds within the day, 0..180 (DAY_LENGTH)
-//   state.phase           'day' | 'dusk' | 'night' | 'dawn'
-//   state.phaseT          seconds spent in the current phase
-//   state.zone            'Meadow' | 'Wildwood' | 'Deep Isle' (keeper's zone)
-//   state.deepWarning     true in the Deep Isle without an Ember Torch
-//   state.player          { x, y, facing (1 | -1), moving, sprinting,
-//                         attackT, gatherT, invulnT }
-//   state.meters          { health, hunger, stamina, sanity, ember } 0..100
-//   state.inventory       { wood, stone, berries, fibre, pelt }
-//   state.tools           { hatchet, cloak, torch }
-//   state.nodes           [{ kind: 'tree'|'rock'|'bush', x, y, alive, regrowT }]
-//   state.stones          [{ index, x, y, text, read }] — 5 memory stones
-//   state.structures      [{ kind: 'campfire'|'shelter'|'bench'|'signal'|
-//                         'trap', x, y, lit }]
-//   state.wolves          [{ id, kind: 'wolf'|'alpha', x, y, hp, maxHp,
-//                         mode: 'stare'|'chase'|'wander'|'flee'|'tamed',
-//                         stareT, wave, tamed, biteT, attackT, wanderX, wanderY }]
-//   state.particles       [] (reserved for render-side effects — the renderer
-//                         runs its own ambient particle pool: smoke, embers,
-//                         leaves, dust)
-//   state.floaters        [{ x, y, text, t }] — t counts DOWN from 1
-//   state.goals           [{ id, label, done }]  (checklist, +10 each)
-//   state.starter         [{ id, label, done }]  (3-step starter quest)
-//   state.banner          { text, t } | null — t counts DOWN from ~4
-//   state.toasts          [{ text, kind, t }] — newest first, t counts DOWN
-//                         kind: 'info' | 'goal' | 'event' | 'warn'
-//   state.dawnSummary     { night, friends, stonesRead, score, nextGoal } | null
-//   state.score, state.nightsSurvived, state.friends, state.stonesRead,
-//   state.eventsSeen, state.woodGathered
-//   state.shakeT          seconds of screen shake left (decays in world)
-//   state.lightRadius     Ember light radius in world units
-//   state.sanityFray      true while sanity < 20 (purple vignette)
-//   state.outcome         null | 'won' | 'lost'
-//   state.outcomeReason   'rescued' | 'slain' | 'starved' | ''
-//   state.runStory, state.newBest
-//   state.ui              { minimap: true, muted: false }
-//   Island geometry (world coords 0..2400, centre 1200,1200): the renderer
-//   defaults to centre 1200,1200, edge 1150, Meadow < 520, Wildwood < 950;
-//   a state.island { cx, cy, radius, meadowR, wildwoodR } overrides it.
-//   Every read below is defensive: a partial state still draws.
+// STATE CONTRACT (mirrors world.js — do not rename). All reads defensive.
+//   seed, elapsed, day, timeOfDay (0..1 fraction of the day), phase
+//   ('day'|'dusk'|'night'|'dawn'), phaseT, zone ('meadow'|'wildwood'|
+//   'deep'), deepWarning, player {x,y,facing (rad), moving, sprinting,
+//   attackT, gatherT, invulnT}, meters {health,hunger,stamina,sanity,
+//   ember} 0..100, inventory {wood,stone,berries,fibre,pelt}, tools
+//   {hatchet,cloak,torch}, nodes [{kind 'tree'|'rock'|'bush', x,y,alive,
+//   regrowT}], stones [{index,x,y,text,read}], structures [{kind
+//   'campfire'|'shelter'|'bench'|'signal'|'trap', x,y,lit}], wolves [{id,
+//   kind 'wolf'|'alpha', x,y,hp,maxHp, mode 'stare'|'chase'|'wander'|
+//   'flee'|'tamed', stareT, wave, tamed, biteT, attackT, wanderX, wanderY}],
+//   particles [], floaters [{x,y,text,life,maxLife}] (life counts DOWN),
+//   goals [{id,label,done}] (+10 each), starter [{id,label,done}],
+//   banner {text,sub,t,dur} | null (t counts UP), toasts [{text,kind,t,dur}]
+//   (newest first, t counts UP; kind 'info'|'goal'|'event'|'warn'),
+//   dawnSummary {night,friends,stonesRead,score,nextGoal} | null, score,
+//   nightsSurvived, friends, stonesRead, eventsSeen, woodGathered, shake
+//   (px magnitude, decays in world), lightRadius, sanityFray (sanity < 20),
+//   outcome (null|'won'|'lost'), outcomeReason, runStory, newBest,
+//   ui {minimap, muted}. Island (world coords 0..2400, centre 1200,1200):
+//   defaults centre 1200,1200, edge 1150, Meadow < 520, Wildwood < 950;
+//   state.island {cx,cy,radius,meadowR,wildwoodR} overrides it.
 // ---------------------------------------------------------------------------
 
 export const SCREEN_TITLE = 'title';
@@ -369,6 +343,13 @@ export function createRenderer(canvas) {
       x: VIEW.width / 2 + (x - y - cam.x),
       y: 400 + ((x + y) * 0.5 - cam.y),
     };
+  }
+
+  /** Logical view coords -> world ground coords, using the live smoothed
+   *  camera (the exact inverse of worldToScreen, so clicks land exactly
+   *  where the frame shows them, even while the camera is catching up). */
+  function screenToWorld(sx, sy) {
+    return isoUnproject(sx - VIEW.width / 2 + cam.x, sy - 400 + cam.y);
   }
 
   // -- Ground: dense Terraria checker tiles ------------------------------------
@@ -2109,8 +2090,8 @@ export function createRenderer(canvas) {
     const buttons = [
       { key: '[1]', name: 'Campfire', cost: '5 wood · 3 stone', can: inv.wood >= 5 && inv.stone >= 3, count: '' },
       { key: '[2]', name: 'Shelter', cost: '8 wood · 4 fibre', can: inv.wood >= 8 && inv.fibre >= 4, count: '' },
-      { key: '[4]', name: 'Signal', cost: '10 wood · 5 stone', can: inv.wood >= 10 && inv.stone >= 5 && stonesRead >= 3, count: ` · ${stonesRead}/3` },
       { key: '[3]', name: 'Bench', cost: '6 wood · 4 stone', can: inv.wood >= 6 && inv.stone >= 4, count: '' },
+      { key: '[4]', name: 'Signal', cost: '10 wood · 5 stone', can: inv.wood >= 10 && inv.stone >= 5 && stonesRead >= 3, count: ` · ${stonesRead}/3` },
       { key: '[E]', name: 'Eat berry', cost: `${inv.berries} in pack`, can: inv.berries > 0, count: '' },
       { key: '[8]', name: 'Spike trap', cost: '3 wood · 2 stone', can: inv.wood >= 3 && inv.stone >= 2 && traps < 3, count: ` · ${traps}/3` },
     ];
@@ -2165,7 +2146,7 @@ export function createRenderer(canvas) {
       x: cx + ((wx - wy) / 2 - (island.cx - island.cy) / 2) * s,
       y: cy + ((wx + wy) / 4 - (island.cx + island.cy) / 4) * s,
     });
-    text('Map [M] — ▲ you • wolf', cx - hw, cy - hh - 8, 11, '#8b93a3', 'left', true);
+    text('Map [M] — ▲ you • wolf', cx + hw, cy - hh - 8, 11, '#8b93a3', 'right', true);
     // Diamond frame.
     context.fillStyle = '#0c0f18';
     diamondPath(cx, cy, hw + 5, hh + 5);
@@ -2374,8 +2355,8 @@ export function createRenderer(canvas) {
     const story = [
       'You wake on a wild island with nothing but a lantern — and the lantern is alive.',
       'Feed your Ember wood (Q). By its light, read the five old stones and learn the way home.',
-      'Wolves hunt at night — fire keeps them back, or offer one berries (F) and it will fight beside you.',
-      'Read 3 memories, build the signal fire (4), and be rescued at nightfall.',
+      'Wolves hunt at night — fire keeps them back, or offer it berries (F) and it will fight beside you.',
+      'Read 3 memories, build the signal fire (4), and be rescued at dawn.',
       'Build a workbench (3) and craft an Ember Hatchet (5) and a Thorn Cloak (6); deeper parts of the isle',
       'pay more — and the Grey Alpha hunts from the second night.',
       'Follow the Goals list (top left) — each goal is +10, and the island throws a surprise at you about once a minute.',
@@ -2614,5 +2595,5 @@ export function createRenderer(canvas) {
 
   resize();
   window.addEventListener('resize', resize);
-  return { draw };
+  return { draw, screenToWorld };
 }

@@ -1,99 +1,46 @@
-// Ember Isle v2 — the simulation: island, keeper, meters, gather / build / craft,
-// wolves and the Grey Alpha, memory stones, island events, zones, goals, win / lose.
-// No drawing, no browser, no Date.now, no Math.random: every random draw comes from
-// the seeded RNG created in createWorld(seed), so the same seed + the same inputs
-// always give the same run. step() advances one fixed step and returns what happened
-// as bit flags, so the caller can react (sound, announcements) without the world
-// knowing about screens or audio.
+// Ember Isle v2 — the simulation: island, keeper, meters, gather / build /
+// craft, wolves and the Grey Alpha, memory stones, island events, zones,
+// goals, win / lose. No drawing, no browser, no Date.now, no Math.random:
+// every random draw comes from the seeded RNG in createWorld(seed), so the
+// same seed + same inputs always give the same run. step() advances one
+// fixed step and returns what happened as bit flags.
 //
-// ---------------------------------------------------------------------------
-// STATE SHAPE — the contract render.js / shots.js / index.html build against.
-// (world.state; do not rename fields — the render agent builds against these.)
-// Fields marked RENDER are the exact names/units render.js reads (see its
-// STATE CONTRACT header); the rest are the simulation's own bookkeeping.
+// STATE SHAPE (world.state — the contract render.js / shots.js build
+// against; do not rename fields; RENDER = names/units render.js reads):
+// seed, elapsed (=time), day, timeSeconds, timeOfDay (0 dawn, .25 noon,
+// .5 dusk, .75 midnight), phase ('day'|'dusk'|'night'|'dawn'), phaseT,
+// isNight (=night), nightsSurvived, island {cx,cy,radius,meadowR,wildwoodR},
+// player {x,y,facing (rad, 0 east), moving, sprinting, chopAnim, hitFlash,
+// invulnerable, attackT, gatherT, invulnT, dead}, meters {health, hunger,
+// stamina, sanity, ember} (0..100), inventory {wood,stone,berries,fibre,
+// pelt} (also state.inv), tools {hatchet,cloak,torch}, nodes [{kind
+// 'tree'|'rock'|'bush'|'stone', x,y,alive,active,regrowT,variant,read,text,
+// index}] (stones live here AND in state.stones, same objects), stones
+// [{index,x,y,text,read}], structures [{kind 'campfire'|'shelter'|'bench'|
+// 'signal'|'trap', x,y,lit}], wolves [{id,kind 'wolf'|'alpha',alpha,x,y,hp,
+// maxHp,mode 'stare'|'chase'|'wander'|'flee'|'tamed',state (mirror, tamed
+// reads 'chase'),facing,hitFlash,stareT,wave,tamed,biteT,attackT,fleeT,
+// aggro,wanderX,wanderY,wanderT}], particles [], goals [{id,label,done}]
+// (+10 each), quest (=starter) [{id,label,done}], score, streak,
+// woodGathered, friends, stonesRead, signalUnlocked, signalBuilt,
+// finalWave, rescuePending, eventsSeen, lastStandUsed, outcome (null|
+// 'won'|'lost'), outcomeReason ('rescued'|'slain'|'starved'|''), won, dead,
+// runStory, summary {nights,friends,stones,events,goalsDone}, ship
+// {x,y,progress}, banner {text,sub,t,dur} (t counts UP), dawnSummary
+// {title,lines,night,friends,stonesRead,score,nextGoal}, toasts
+// [{text,kind,t,dur}] (newest first, t counts UP), floaters
+// [{x,y,text,life,maxLife}] (life counts DOWN), zone ('meadow'|'wildwood'|
+// 'deep'), deepWarning, sanityFray (=whisper), lightRadius, shake (px,
+// decays in step), explored (Set "gx,gy"), mapCell (120), showMinimap,
+// muted, newBest, ui {minimap,muted}.
 //
-// state.seed            number, the run's seed
-// state.elapsed         seconds since the run started (play time only)
-// state.time            RENDER alias of elapsed (drives flicker phases)
-// state.day             current day number, 1-based
-// state.timeSeconds     seconds within the current day, 0..DAY_LENGTH
-// state.timeOfDay       RENDER 0..1 fraction of the day: 0 dawn, 0.25 noon,
-//                       0.5 dusk, 0.75 midnight (= timeSeconds / DAY_LENGTH)
-// state.phase           'day' | 'dusk' | 'night' | 'dawn'
-// state.phaseT          seconds spent in the current phase
-// state.isNight         RENDER true while phase is 'night'
-// state.night           RENDER alias of isNight
-// state.nightsSurvived  nights survived so far
-// state.island          RENDER { cx, cy, radius, meadowR, wildwoodR }
-// state.player          { x, y, facing (RENDER radians, ground plane: 0 east,
-//                         PI west), moving, sprinting, chopAnim 0..1,
-//                         hitFlash 0..1, invulnerable (seconds left),
-//                         attackT, gatherT, invulnT, dead }
-// state.meters          { health, hunger, stamina, sanity, ember } — all 0..100
-// state.inventory       { wood, stone, berries, fibre, pelt }
-//                       (render.js also accepts state.inv — same object shape)
-// state.tools           { hatchet, cloak, torch }
-// state.nodes           [{ kind: 'tree'|'rock'|'bush'|'stone', x, y, alive,
-//                         active (RENDER false hides a gathered node),
-//                         regrowT, variant, read (stones), text (stones),
-//                         index (stones) }] — stones live here AND in
-//                         state.stones (same objects) so the renderer draws them
-// state.stones          [{ index, x, y, text, read }] — 5 memory stones
-// state.structures     [{ kind: 'campfire'|'shelter'|'bench'|'signal'|'trap',
-//                         x, y, lit }]
-// state.wolves          [{ id, kind: 'wolf'|'alpha', alpha (RENDER bool),
-//                         x, y, hp, maxHp, mode, state (RENDER mirror of mode;
-//                         'tamed' maps to 'chase'), facing (RENDER radians),
-//                         hitFlash, stareT, wave, tamed, biteT, attackT, fleeT,
-//                         aggro, wanderX, wanderY, wanderT }]
-//                         mode: 'stare' | 'chase' | 'wander' | 'flee' | 'tamed'
-// state.particles       [] (reserved for render-side effects)
-// state.goals           [{ id, label, done }] — 8 goals, +10 score each
-// state.quest           RENDER alias of state.starter (same array)
-// state.starter         [{ id, label, done }] — 3-step starter quest
-// state.score           number
-// state.streak          consecutive gathers (within 10 s of each other)
-// state.woodGathered    total wood gathered this run
-// state.friends         wolves befriended this run
-// state.stonesRead      memory stones read (0..5)
-// state.signalUnlocked  true once 3 stones are read
-// state.signalBuilt     true once the signal fire stands
-// state.finalWave       true while the rescue wave is active
-// state.rescuePending   true once the signal fire is built (win at dawn)
-// state.eventsSeen      island events fired this run
-// state.lastStandUsed   true once the one second chance has been spent
-// state.outcome         null | 'won' | 'lost'
-// state.outcomeReason   'rescued' | 'slain' | 'starved' | '' (while playing)
-// state.won / state.dead  RENDER bools mirroring the outcome
-// state.runStory        one-line story of the run, for the end screen
-// state.summary         RENDER { nights, friends, stones, events, goalsDone }
-// state.ship            RENDER { x, y, progress 0..1 } (rescue ship, victory)
-// state.banner          RENDER { text, sub, t (elapsed), dur } — centre announcement
-// state.dawnSummary     RENDER { title, lines: [..] } (+ night/friends/
-//                       stonesRead/score/nextGoal for the simulation)
-// state.toasts          RENDER [{ text, kind, t (elapsed), dur }] — newest first
-// state.floaters        RENDER [{ x, y, text, life, maxLife }] — floating +score
-// state.zone            RENDER 'meadow' | 'wildwood' | 'deep' (keeper's zone)
-// state.deepWarning     true while in the Deep Isle without an Ember Torch
-// state.sanityFray      true while sanity < 20 (purple vignette)
-// state.whisper         RENDER alias of sanityFray
-// state.lightRadius     Ember light radius in world units, for the renderer
-// state.shake           RENDER screen-shake magnitude in px (decays in step)
-// state.explored        RENDER Set of "gx,gy" minimap cells visited
-// state.mapCell         RENDER minimap cell size in world units (120)
-// state.showMinimap     RENDER false hides the minimap (mirrors ui.minimap)
-// state.muted           RENDER true shows the mute note (mirrors ui.muted)
-// state.newBest         true when this run beat the saved best (set by main.js)
-// state.ui              { minimap: true, muted: false } — toggles owned by main.js
-//
-// WORLD API — createWorld(seed) returns:
-//   { state, reset, step, clickAt, tryGatherAt, tryAttackAt, tryInteract, tryBuild,
-//     tryCraft, eatBerry, cookMeal, feedEmber, befriendWolf,
-//     zoneAt, spawnWolf, placeStructure,
-//     stageGive, stageSetTime, stageSpawnWave, stagePlace }
-//   step(dt, move, harmless): move = { x, y, sprint } (x/y already normalised).
-//   All action methods return a short result string ('built', 'need-wood', ...)
-//   so the caller can toast / play sound without reading the world first.
+// WORLD API — createWorld(seed): { state, reset, step, clickAt, tryGatherAt,
+// tryAttackAt, tryInteract, tryBuild, tryCraft, eatBerry, cookMeal,
+// feedEmber, befriendWolf, zoneAt, spawnWolf, placeStructure, stageGive,
+// stageSetTime, stageSpawnWave, stagePlace }. step(dt, move, harmless):
+// move = { x, y, sprint } (already normalised). Action methods return a
+// short result string ('built', 'need-wood', ...) so the caller can toast
+// / play sound without reading the world first.
 // ---------------------------------------------------------------------------
 import {
   BUILD, COSTS, DAY_LENGTH, EVENTS, GATHER, GOALS, ISLAND, METERS, PHASE_DAY_END,
@@ -565,7 +512,10 @@ export function createWorld(seed) {
     }
 
     const dp = dist(wolf.x, wolf.y, state.player.x, state.player.y);
-    const hunting = wolf.wave || wolf.aggro || dp <= senseRange();
+    // Wandering wolves are day-docile: they only hunt after dusk (a lone
+    // howl-wolf must not kill a gathering keeper in the first minute).
+    // Wave wolves, aggro wolves and chase-mode wolves still hunt by day.
+    const hunting = wolf.wave || wolf.aggro || (dp <= senseRange() && (state.phase !== 'day' || wolf.mode !== 'wander'));
     let next;
     if (!hunting) {
       wolf.wanderT -= dt;
@@ -596,8 +546,9 @@ export function createWorld(seed) {
       }
     }
 
-    // Bite.
-    if (!state.outcome && dist(wolf.x, wolf.y, state.player.x, state.player.y) < WOLF.biteRange && wolf.biteT <= 0) {
+    // Bite: only a hunting wolf bites (a wandering wolf that drifts onto the
+    // keeper by day does not).
+    if (!state.outcome && hunting && dist(wolf.x, wolf.y, state.player.x, state.player.y) < WOLF.biteRange && wolf.biteT <= 0) {
       wolf.biteT = WOLF.biteCooldown;
       return damagePlayer(biteDamage(wolf), 'wolf');
     }
@@ -745,7 +696,12 @@ export function createWorld(seed) {
     }
     if (!target) return { result: 'nothing', events: 0 };
     if (targetKind === 'wolf') return tryAttackAt(wx, wy);
-    if (targetKind === 'stone') return readStone(target);
+    if (targetKind === 'stone') {
+      // Stones are read, not gathered — and only from reading range, like
+      // tryInteract: a click on a far stone must not read it.
+      if (dist(state.player.x, state.player.y, target.x, target.y) > PLAYER.interactRange) return { result: 'too-far', events: 0 };
+      return readStone(target);
+    }
     return tryGatherAt(wx, wy);
   }
 
@@ -777,6 +733,9 @@ export function createWorld(seed) {
       state.signalBuilt = true;
       events |= completeGoal('signal');
       pushToast('Signal fire built! At nightfall the final wave comes.', 'goal');
+      // Built after nightfall: the final wave comes now, not tomorrow —
+      // otherwise the rescue at dawn would be free.
+      if ((state.phase === 'dusk' || state.phase === 'night') && !state.finalWave) spawnWave();
     } else if (kind === 'shelter') {
       pushToast('Shelter built — rest near it to recover health.', 'info');
     } else if (kind === 'trap') {
@@ -864,7 +823,8 @@ export function createWorld(seed) {
     const total = state.inventory.wood + state.inventory.stone + state.inventory.berries + state.inventory.fibre;
     const roll = rng();
     let kind;
-    if (total > EVENTS.richStockpile && roll < EVENTS.harshChance) {
+    if (state.eventsSeen === 1) kind = roll < 0.34 ? 'bloom' : roll < 0.67 ? 'driftwood' : 'warmwind';
+    else if (total > EVENTS.richStockpile && roll < EVENTS.harshChance) {
       kind = rng() < 0.5 ? 'emberstorm' : 'extrapack';
     } else if (roll < 0.25) kind = 'bloom';
     else if (roll < 0.5) kind = 'driftwood';
@@ -1073,8 +1033,10 @@ export function createWorld(seed) {
     }
 
     // -- wolves --
-    for (let i = state.wolves.length - 1; i >= 0; i -= 1) {
-      const wolf = state.wolves[i];
+    // Snapshot iteration: a kill inside updateWolf splices state.wolves, and
+    // index iteration would then process one wolf twice in a step.
+    for (const wolf of [...state.wolves]) {
+      if (!state.wolves.includes(wolf)) continue; // killed earlier this step
       const px = wolf.x;
       const py = wolf.y;
       events |= updateWolf(wolf, dt, harmless);

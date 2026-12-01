@@ -1,0 +1,359 @@
+// Headless playtest harness for Ember Isle v2 — no browser, no DOM.
+// Drives the real world simulation (game/src/world.js) with scripted bots:
+//   S1 passive AFK (stand still, do nothing) — expect death, record when/why
+//   S2 passive at campfire — build fire day 1, then stand still at it
+//   S3 ember unfed — record Ember at every phase boundary, no feeding
+//   S4 win-path bot — gather/build/craft/read stones/signal/survive, seeds 1..3
+//   S5 determinism — same seed + same inputs -> identical final digest
+//   S6 click checks — screenToWorld round-trip, remote stone read exploit
+// Usage: node tests/sim.mjs [scenario...]  (default: all)
+import { createWorld } from '../game/src/world.js';
+import { screenToWorld, worldToScreen } from '../game/src/input.js';
+
+const DT = 1 / 60;
+const DAY = 180;
+const failures = [];
+const notes = [];
+
+function check(cond, label) {
+  if (!cond) failures.push(label);
+  else notes.push(`ok: ${label}`);
+  return cond;
+}
+
+function dist(ax, ay, bx, by) {
+  return Math.hypot(ax - bx, ay - by);
+}
+
+function digest(state) {
+  const m = state.meters;
+  const inv = state.inventory;
+  return [
+    state.day, state.phase, Math.round(state.elapsed * 100) / 100,
+    Math.round(m.health * 100) / 100, Math.round(m.hunger * 100) / 100,
+    Math.round(m.sanity * 100) / 100, Math.round(m.ember * 100) / 100,
+    Math.round(state.player.x), Math.round(state.player.y),
+    inv.wood, inv.stone, inv.berries, inv.fibre, inv.pelt,
+    state.score, state.stonesRead, state.friends, state.eventsSeen,
+    state.outcome, state.structures.length, state.wolves.length,
+  ].join('|');
+}
+
+function checkInvariants(w, label) {
+  const s = w.state;
+  const m = s.meters;
+  for (const k of ['health', 'hunger', 'stamina', 'sanity', 'ember']) {
+    const v = m[k];
+    if (!Number.isFinite(v) || v < -0.001 || v > 100.001) return `${label}: meter ${k}=${v}`;
+    if (Number.isNaN(v)) return `${label}: meter ${k} is NaN`;
+  }
+  const p = s.player;
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return `${label}: player pos NaN`;
+  if (dist(p.x, p.y, 1200, 1200) > 1151) return `${label}: player outside island`;
+  for (const wolf of s.wolves) {
+    if (!Number.isFinite(wolf.x) || !Number.isFinite(wolf.y) || !Number.isFinite(wolf.hp)) {
+      return `${label}: wolf NaN`;
+    }
+  }
+  if (s.score < 0) return `${label}: negative score`;
+  return null;
+}
+
+// Run the world with a per-tick bot function. bot(w) returns {x,y,sprint}.
+// Returns { steps, log } where log is an array of timeline strings.
+function run(seed, bot, maxSeconds = 700) {
+  const w = createWorld(seed);
+  const log = [];
+  let lastPhase = w.state.phase;
+  let lastDay = w.state.day;
+  const emberMarks = {};
+  const healthMarks = {};
+  let bad = null;
+  const maxSteps = Math.ceil(maxSeconds / DT);
+  for (let i = 0; i < maxSteps; i += 1) {
+    const s = w.state;
+    if (s.phase !== lastPhase) {
+      const mark = `day${s.day} ${s.phase}`;
+      emberMarks[mark] = Math.round(s.meters.ember * 10) / 10;
+      healthMarks[mark] = Math.round(s.meters.health * 10) / 10;
+      log.push(`t=${Math.round(s.elapsed)}s ${mark} ember=${emberMarks[mark]} hp=${healthMarks[mark]} hunger=${Math.round(s.meters.hunger)} sanity=${Math.round(s.meters.sanity)} score=${s.score}`);
+      lastPhase = s.phase;
+    }
+    if (s.day !== lastDay) { lastDay = s.day; }
+    const move = bot ? bot(w) : { x: 0, y: 0, sprint: false };
+    w.step(DT, move, false);
+    bad = checkInvariants(w, `seed ${seed} t=${Math.round(w.state.elapsed)}`);
+    if (bad) break;
+    if (w.state.outcome) break;
+  }
+  return { w, log, emberMarks, healthMarks, bad, steps: Math.round(w.state.elapsed / DT) };
+}
+
+// Move toward a point; returns a normalised move vector (sprint when far).
+function toward(w, tx, ty, sprint) {
+  const p = w.state.player;
+  const dx = tx - p.x;
+  const dy = ty - p.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 4) return { x: 0, y: 0, sprint: false };
+  return { x: dx / d, y: dy / d, sprint: !!sprint && d > 260 && w.state.meters.stamina > 25 };
+}
+
+function nearestNode(w, kinds) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const n of w.state.nodes) {
+    if (!n.alive || !kinds.includes(n.kind)) continue;
+    const d = dist(p.x, p.y, n.x, n.y);
+    if (d < bestD) { bestD = d; best = n; }
+  }
+  return best ? { node: best, d: bestD } : null;
+}
+
+function nearestStructure(w, kind) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const s of w.state.structures) {
+    if (s.kind !== kind) continue;
+    const d = dist(p.x, p.y, s.x, s.y);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best ? { s: best, d: bestD } : null;
+}
+
+function nearestHostile(w) {
+  const p = w.state.player;
+  let best = null;
+  let bestD = Infinity;
+  for (const wolf of w.state.wolves) {
+    if (wolf.tamed) continue;
+    const d = dist(p.x, p.y, wolf.x, wolf.y);
+    if (d < bestD) { bestD = d; best = wolf; }
+  }
+  return best ? { wolf: best, d: bestD } : null;
+}
+
+// ---- Scenario S1: fully passive AFK -----------------------------------------
+function scenarioPassive(seed) {
+  const { w, log, bad } = run(seed, null, 700);
+  const s = w.state;
+  console.log(`\n[S1 passive AFK seed=${seed}] outcome=${s.outcome} reason=${s.outcomeReason} elapsed=${Math.round(s.elapsed)}s day=${s.day} phase=${s.phase} hp=${Math.round(s.meters.health)} hunger=${Math.round(s.meters.hunger)} ember=${Math.round(s.meters.ember)} score=${s.score}`);
+  console.log('  timeline:', log.slice(0, 8).join(' | '));
+  if (bad) console.log('  INVARIANT FAIL:', bad);
+  check(s.outcome === 'lost', `S1 seed ${seed}: passive AFK dies (got ${s.outcome})`);
+  check(!bad, `S1 seed ${seed}: no invariant violations`);
+  return s;
+}
+
+// ---- Scenario S2: build campfire day 1, then stand still at it -------------
+function botBuildFireThenIdle(w) {
+  const s = w.state;
+  const p = s.player;
+  if (s.phase !== 'day' || s.day > 1) {
+    // Stand at the campfire (or where we are if none).
+    const fire = nearestStructure(w, 'campfire');
+    if (fire && fire.d > 60) return toward(w, fire.s.x, fire.s.y, false);
+    return { x: 0, y: 0, sprint: false };
+  }
+  if (!nearestStructure(w, 'campfire')) {
+    if (s.inventory.wood >= 5 && s.inventory.stone >= 3) {
+      w.tryBuild('campfire');
+      return { x: 0, y: 0, sprint: false };
+    }
+    const need = s.inventory.wood < 5 ? ['tree'] : ['rock'];
+    const t = nearestNode(w, need);
+    if (t && t.d < 130) {
+      w.clickAt(t.node.x, t.node.y);
+      return { x: 0, y: 0, sprint: false };
+    }
+    if (t) return toward(w, t.node.x, t.node.y, true);
+  }
+  return { x: 0, y: 0, sprint: false };
+}
+
+function scenarioFireIdle(seed) {
+  const { w, log, bad, emberMarks, healthMarks } = run(seed, botBuildFireThenIdle, 400);
+  const s = w.state;
+  console.log(`\n[S2 fire-idle seed=${seed}] outcome=${s.outcome} elapsed=${Math.round(s.elapsed)}s day=${s.day} phase=${s.phase} hp=${Math.round(s.meters.health)} ember=${Math.round(s.meters.ember)} hunger=${Math.round(s.meters.hunger)} nightsSurvived=${s.nightsSurvived}`);
+  console.log('  marks:', JSON.stringify({ ember: emberMarks, hp: healthMarks }));
+  if (bad) console.log('  INVARIANT FAIL:', bad);
+  check(s.nightsSurvived >= 1, `S2 seed ${seed}: survives night 1 standing at the fire (nights=${s.nightsSurvived}, outcome=${s.outcome})`);
+  check(!bad, `S2 seed ${seed}: no invariant violations`);
+  return s;
+}
+
+// ---- Scenario S3: ember unfed pacing (measured on the fire-idle run,
+// which survives night 1; a fully passive run dies before dawn) -----------
+function scenarioEmber(seed) {
+  const { emberMarks } = run(seed, botBuildFireThenIdle, 400);
+  console.log(`\n[S3 ember-unfed seed=${seed}]`, JSON.stringify(emberMarks));
+  const dusk = emberMarks['day1 dusk'];
+  const night = emberMarks['day1 night'];
+  const dawn = emberMarks['day1 dawn'];
+  check(dusk !== undefined && dusk >= 45, `S3: ember at nightfall >=45 (got ${dusk})`);
+  check(night !== undefined && night > 0, `S3: ember still lit at night start (got ${night})`);
+  check(dawn !== undefined && dawn > 0, `S3: ember still lit at dawn after night 1 unfed (got ${dawn})`);
+  return emberMarks;
+}
+
+// ---- Scenario S4: full win-path bot -----------------------------------------
+function makeWinBot() {
+  let target = null; // {kind:'node'|'stone'|'fire'|'bench'|'wait', x, y}
+  return function winBot(w) {
+    const s = w.state;
+    const p = s.player;
+    const inv = s.inventory;
+    if (s.outcome) return { x: 0, y: 0, sprint: false };
+
+    // Eat when hungry, cook when possible.
+    if (s.meters.hunger < 55 && inv.berries >= 1) w.eatBerry();
+    const fire = nearestStructure(w, 'campfire');
+    if (s.meters.hunger < 65 && inv.berries >= 2 && fire && fire.d < 170) w.cookMeal();
+    // Feed the Ember when it sags and we can spare wood.
+    if (s.meters.ember < 55 && inv.wood >= 6 && !s.signalBuilt) w.feedEmber();
+
+    const hostile = nearestHostile(w);
+    const night = s.phase === 'night' || s.phase === 'dusk';
+
+    // Fight back whenever a wolf is on top of us, day or night.
+    if (hostile && hostile.d < 135) {
+      if (hostile.d < 130 && inv.berries >= 2 && hostile.wolf.kind !== 'alpha') w.befriendWolf();
+      else w.clickAt(hostile.wolf.x, hostile.wolf.y);
+    }
+
+    // Night: stay by the fire, befriend or fight what comes close.
+    if (night) {
+      if (fire) {
+        if (fire.d > 110) return toward(w, fire.s.x, fire.s.y, false);
+        return { x: 0, y: 0, sprint: false };
+      }
+      return { x: 0, y: 0, sprint: false };
+    }
+
+    // Day: keep berries stocked before anything else (hunger kills).
+    if (inv.berries < 4) return gatherToward(w, 'bush');
+
+    // Day: build order campfire -> bench -> hatchet.
+    if (!fire) {
+      if (inv.wood >= 5 && inv.stone >= 3) { w.tryBuild('campfire'); return { x: 0, y: 0, sprint: false }; }
+      return gatherToward(w, inv.wood < 5 ? 'tree' : 'rock');
+    }
+    const bench = nearestStructure(w, 'bench');
+    if (!bench) {
+      if (inv.wood >= 6 && inv.stone >= 4) { w.tryBuild('bench'); return { x: 0, y: 0, sprint: false }; }
+      return gatherToward(w, inv.wood < 6 ? 'tree' : 'rock');
+    }
+    if (!s.tools.hatchet) {
+      if (bench.d < 140 && inv.wood >= 4 && inv.stone >= 2) { w.tryCraft('hatchet'); return { x: 0, y: 0, sprint: false }; }
+      if (bench.d >= 140) return toward(w, bench.s.x, bench.s.y, true);
+      return gatherToward(w, inv.wood < 4 ? 'tree' : 'rock');
+    }
+    // Signal: read 3 stones, then build it.
+    if (!s.signalBuilt) {
+      if (s.stonesRead >= 3) {
+        if (inv.wood >= 10 && inv.stone >= 5) { w.tryBuild('signal'); return { x: 0, y: 0, sprint: false }; }
+        return gatherToward(w, inv.wood < 10 ? 'tree' : 'rock');
+      }
+      const stone = nearestUnreadStone(w);
+      if (stone) {
+        if (stone.d < 85) {
+          const r = w.clickAt(stone.stone.x, stone.stone.y);
+          if (r.result === 'too-dim' && inv.wood >= 1) w.feedEmber();
+          return { x: 0, y: 0, sprint: false };
+        }
+        return toward(w, stone.stone.x, stone.stone.y, true);
+      }
+    }
+    // After the signal is built, stockpile berries and wait by the fire.
+    if (inv.berries < 6) return gatherToward(w, 'bush');
+    if (fire && fire.d > 90) return toward(w, fire.s.x, fire.s.y, false);
+    return { x: 0, y: 0, sprint: false };
+  };
+
+  function gatherToward(w, kind) {
+    const t = nearestNode(w, [kind]);
+    if (!t) return { x: 0, y: 0, sprint: false };
+    if (t.d < 130) {
+      w.clickAt(t.node.x, t.node.y);
+      return { x: 0, y: 0, sprint: false };
+    }
+    return toward(w, t.node.x, t.node.y, true);
+  }
+
+  function nearestUnreadStone(w) {
+    const p = w.state.player;
+    let best = null;
+    let bestD = Infinity;
+    for (const st of w.state.stones) {
+      if (st.read) continue;
+      const d = dist(p.x, p.y, st.x, st.y);
+      if (d < bestD) { bestD = d; best = st; }
+    }
+    return best ? { stone: best, d: bestD } : null;
+  }
+}
+
+function scenarioWin(seed) {
+  const t0 = Date.now();
+  const { w, log, bad } = run(seed, makeWinBot(), 900);
+  const s = w.state;
+  const ms = Date.now() - t0;
+  console.log(`\n[S4 win-bot seed=${seed}] outcome=${s.outcome} reason=${s.outcomeReason} elapsed=${Math.round(s.elapsed)}s day=${s.day} score=${s.score} stones=${s.stonesRead}/5 friends=${s.friends} goals=${s.summary.goalsDone}/8 hp=${Math.round(s.meters.health)} ember=${Math.round(s.meters.ember)} inv=${JSON.stringify(s.inventory)} tools=${JSON.stringify(s.tools)} (${ms}ms sim)`);
+  console.log('  timeline:', log.join(' | '));
+  if (bad) console.log('  INVARIANT FAIL:', bad);
+  check(s.outcome === 'won', `S4 seed ${seed}: win-path bot is rescued (got ${s.outcome}/${s.outcomeReason})`);
+  check(!bad, `S4 seed ${seed}: no invariant violations`);
+  return s;
+}
+
+// ---- Scenario S5: determinism ----------------------------------------------
+function scenarioDeterminism() {
+  const a = run(7, makeWinBot(), 400);
+  const b = run(7, makeWinBot(), 400);
+  const da = digest(a.w.state);
+  const db = digest(b.w.state);
+  console.log(`\n[S5 determinism] run A: ${da}`);
+  console.log(`                 run B: ${db}`);
+  check(da === db, 'S5: identical seed + identical inputs -> identical final state');
+}
+
+// ---- Scenario S6: click accuracy / remote-stone exploit ---------------------
+function scenarioClicks() {
+  // Round-trip: world -> screen -> world is exact (player-centred camera).
+  const player = { x: 1200, y: 1200 };
+  let maxErr = 0;
+  for (const [wx, wy] of [[1200, 1200], [1295, 1160], [1110, 1255], [1500, 900], [800, 1600], [2000, 400]]) {
+    const scr = worldToScreen(wx, wy, player);
+    const back = screenToWorld(scr.x, scr.y, player);
+    maxErr = Math.max(maxErr, Math.abs(back.x - wx), Math.abs(back.y - wy));
+  }
+  console.log(`\n[S6 clicks] worldToScreen/screenToWorld round-trip max error: ${maxErr}`);
+  check(maxErr < 1e-9, `S6: click round-trip is exact (err=${maxErr})`);
+
+  // Remote stone read: stand at spawn, click the far stone (index 1, ~380 away).
+  const w = createWorld(1);
+  const stone = w.state.stones[1];
+  const d = dist(w.state.player.x, w.state.player.y, stone.x, stone.y);
+  const before = w.state.stonesRead;
+  const r = w.clickAt(stone.x, stone.y);
+  console.log(`[S6] stone ${stone.index} is ${Math.round(d)}px away; clickAt -> ${r.result}; stonesRead ${before} -> ${w.state.stonesRead}`);
+  check(r.result === 'too-far' && w.state.stonesRead === before,
+    `S6: distant stone cannot be read by clicking it (got ${r.result}, read=${w.state.stonesRead})`);
+}
+
+// ---- main -------------------------------------------------------------------
+const only = new Set(process.argv.slice(2));
+const want = (name) => only.size === 0 || only.has(name);
+
+if (want('S1')) for (const seed of [1, 2]) scenarioPassive(seed);
+if (want('S2')) for (const seed of [1, 2]) scenarioFireIdle(seed);
+if (want('S3')) scenarioEmber(1);
+if (want('S4')) for (const seed of [1, 2, 3]) scenarioWin(seed);
+if (want('S5')) scenarioDeterminism();
+if (want('S6')) scenarioClicks();
+
+console.log(`\n==== ${failures.length === 0 ? 'ALL SIM CHECKS PASSED' : `${failures.length} FAILURES`} ====`);
+for (const f of failures) console.log(`  FAIL: ${f}`);
+process.exit(failures.length === 0 ? 0 : 1);

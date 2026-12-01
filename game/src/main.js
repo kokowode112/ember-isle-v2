@@ -8,7 +8,7 @@
 // scene instead of running the loop, paints it twice and sets window.__shotReady.
 import { BEST_KEY, FIELD, STEP } from './config.js';
 import { createWorld, EVENT_DAWN, EVENT_EVENT, EVENT_GOAL, EVENT_HIT, EVENT_OVER, EVENT_WIN } from './world.js';
-import { ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput, screenToWorld } from './input.js';
+import { ACTION_CONFIRM, ACTION_MINIMAP, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
 import { stageShot } from './shots.js';
 import { createAudio } from './audio.js'; // WebAudio synth: oscillators + noise, no audio files
@@ -61,6 +61,7 @@ function runGame() {
   let screen = SCREEN_TITLE;
   let best = readBest();
   let newBest = false;
+  let nightNow = false; // last night state told to the ambient pad
   let accumulator = 0;
   let last = performance.now();
 
@@ -74,6 +75,7 @@ function runGame() {
     newBest = false;
     accumulator = 0;
     screen = SCREEN_PLAY;
+    audio.startAmbient();
     announce('Ember Isle. Gather wood, build a campfire, keep the Ember alive.');
   }
 
@@ -85,6 +87,7 @@ function runGame() {
       saveBest(best);
     }
     world.state.newBest = newBest;
+    if (world.state.outcome !== 'won') audio.play('lose');
     announce(world.state.outcome === 'won'
       ? `Rescued at dawn! Score ${world.state.score}. Best ${best}.`
       : `The island keeps you. Score ${world.state.score}. Best ${best}.`);
@@ -109,7 +112,18 @@ function runGame() {
     }
   }
 
-  /** A canvas click (CSS px) -> world coords -> the world's click dispatcher. */
+  /** Hotbar buttons, same layout as render.js drawHotbar: 6 x 148px + 8px
+   *  gaps, centred, y 662..708 in logical coords. Index -> key code. */
+  const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyE', 'Digit8'];
+  function hotbarKey(x, y) {
+    if (y < 662 || y > 708 || x < 176) return '';
+    const i = Math.floor((x - 176) / 156);
+    if (i < 0 || i > 5 || x - 176 - i * 156 > 148) return '';
+    return HOTBAR_KEYS[i];
+  }
+
+  /** A canvas click (CSS px) -> logical coords -> hotbar button, else the
+   *  world point under the cursor (live camera: exact, not approximated). */
   function doClick(click) {
     const rect = canvas.getBoundingClientRect();
     const scale = Math.min(rect.width / FIELD.width, rect.height / FIELD.height);
@@ -117,7 +131,13 @@ function runGame() {
     const offsetY = (rect.height - FIELD.height * scale) / 2;
     const logicalX = (click.x - offsetX) / scale;
     const logicalY = (click.y - offsetY) / scale;
-    const target = screenToWorld(logicalX, logicalY, world.state.player);
+    const key = hotbarKey(logicalX, logicalY);
+    if (key) {
+      const sound = doKey(key);
+      if (sound) audio.play(sound);
+      return;
+    }
+    const target = renderer.screenToWorld(logicalX, logicalY);
     const { result, events } = world.clickAt(target.x, target.y);
     handleEvents(events);
     if (result === 'gathered' || result === 'hit') audio.play('chop');
@@ -137,6 +157,7 @@ function runGame() {
 
   function handleActions() {
     const actions = input.takeActions();
+    const clicks = input.takeClicks();
     if (actions & ACTION_MUTE) {
       audio.setMuted(!audio.muted);
       world.state.ui.muted = audio.muted;
@@ -145,7 +166,8 @@ function runGame() {
     if (actions & ACTION_MINIMAP) {
       world.state.ui.minimap = !world.state.ui.minimap;
     }
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN)) {
+    // Menu screens start on Space/Enter or on a canvas click, as promised.
+    if ((actions & ACTION_CONFIRM || clicks.length > 0) && (screen === SCREEN_TITLE || screen === SCREEN_OVER || screen === SCREEN_WIN)) {
       startGame();
       return;
     }
@@ -161,10 +183,9 @@ function runGame() {
         const sound = doKey(code);
         if (sound) audio.play(sound);
       }
-      for (const click of input.takeClicks()) doClick(click);
+      for (const click of clicks) doClick(click);
     } else {
       input.takePressed();
-      input.takeClicks();
     }
   }
 
@@ -183,6 +204,11 @@ function runGame() {
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
     handleActions();
+    // Shift the ambient pad darker when night falls (no-op before start).
+    if (world.state.isNight !== nightNow) {
+      nightNow = world.state.isNight;
+      audio.setNight(nightNow);
+    }
     if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
       while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
         step();

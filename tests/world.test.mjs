@@ -752,3 +752,58 @@ test('Last Stand: the first lethal hit leaves the keeper at 20 HP; the next one 
   assert.equal(state.outcomeReason, 'slain');
   assert.match(state.runStory, /Survived 0 nights/);
 });
+
+test('daytime wandering wolves do not hunt or bite; at night they do', () => {
+  const world = createWorld(41);
+  const { state } = world;
+  world.stageSetTime(10); // day
+  const wolf = world.spawnWolf('wolf', state.player.x + 300, state.player.y, { mode: 'wander' });
+  stepSeconds(world, 5);
+  const dayDist = Math.hypot(wolf.x - state.player.x, wolf.y - state.player.y);
+  assert.ok(dayDist > 150, `day wanderer should not close in, now ${dayDist}`);
+  assert.equal(state.meters.health, 100, 'day wanderer should not bite');
+
+  // Same wolf at night, inside sense range: it hunts.
+  world.stageSetTime(120);
+  stepSeconds(world, 5);
+  const nightDist = Math.hypot(wolf.x - state.player.x, wolf.y - state.player.y);
+  assert.ok(nightDist < dayDist, `night wanderer should close in: day ${dayDist}, night ${nightDist}`);
+});
+
+test('the first island event is never hostile', () => {
+  for (const seed of [1, 2, 3, 5, 7, 11, 31, 41]) {
+    const world = createWorld(seed);
+    const { state } = world;
+    for (let t = 0; t < 30 && state.eventsSeen < 1; t += 0.5) stepSeconds(world, 0.5);
+    assert.equal(state.eventsSeen, 1, `seed ${seed}: first event should fire by 30s`);
+    const toast = state.toasts[0] ? state.toasts[0].text : '';
+    assert.ok(!/howl|pack|ember storm/i.test(toast), `seed ${seed}: first event must be friendly, got "${toast}"`);
+    assert.equal(state.wolves.length, 0, `seed ${seed}: first event must not spawn a wolf`);
+  }
+});
+
+test('clicking a distant memory stone is too far; up close it reads', () => {
+  const world = createWorld(42);
+  const { state } = world;
+  const stone = state.stones[1]; // ~380px from spawn
+  assert.equal(world.clickAt(stone.x, stone.y).result, 'too-far');
+  assert.equal(state.stonesRead, 0);
+  state.player.x = stone.x - 20;
+  state.player.y = stone.y;
+  assert.equal(world.clickAt(stone.x, stone.y).result, 'read');
+  assert.equal(state.stonesRead, 1);
+});
+
+test('signal fire built at night brings the final wave at once', () => {
+  const world = createWorld(43);
+  const { state } = world;
+  world.stageSetTime(120); // night
+  state.stonesRead = 3;
+  state.signalUnlocked = true;
+  state.inventory.wood = 30;
+  state.inventory.stone = 30;
+  assert.equal(world.tryBuild('signal').result, 'built');
+  assert.equal(state.finalWave, true, 'building the signal at night must start the final wave');
+  assert.ok(state.wolves.length >= 4, `final wave should spawn wolves, got ${state.wolves.length}`);
+  assert.ok(state.banner && /final wave/i.test(state.banner.text), 'final-wave banner should show');
+});
